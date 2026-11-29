@@ -1,0 +1,37 @@
+From: ZWRT F7615MV30 bring-up <dev@local>
+Subject: [PATCH] kbuild: keep the external module symdump in the module directory
+
+Port of the pre-7.3 behaviour for the external-module symvers dump.
+7.3 changed scripts/Makefile.modpost so the external module's
+output-symdump is "Module.symvers" relative to the invocation directory
+- the kernel tree root - instead of $(KBUILD_EXTMOD)/Module.symvers.
+Measured on the F7615MV30 ZWRT CI build 2026-11-29 (runs 8/9):
+
+  * the buildsystem's per-package symbol collection
+    (include/kernel.mk collect_module_symvers) greps
+    $(PKG_BUILD_DIR)/Module.symvers and collected an empty file for
+    mac80211, so mt76's modpost lost every ieee80211_* symbol;
+
+  * worse, the external modpost also processes vmlinux against the
+    kernel tree's own Module.symvers (written by the in-tree "make
+    modules" with vmlinux symbols in it), which now fails with
+    "symbol '...' exported twice. Previous export was in vmlinux" for
+    the first external package built.
+
+Restore the 6.12 location: the symdump belongs to the module that
+produced it, and the build system collects exactly that path.
+
+--- a/scripts/Makefile.modpost
++++ b/scripts/Makefile.modpost
+@@ -119,6 +119,10 @@
+ # Include the module's Makefile to find KBUILD_EXTRA_SYMBOLS
+ include $(kbuild-file)
+
+-output-symdump := Module.symvers
++# Keep the symdump in the module's own directory: the OpenWrt build
++# system collects $(PKG_BUILD_DIR)/Module.symvers per package, and the
++# kernel tree's own Module.symvers must not be clobbered by external
++# modposts (vmlinux exports live there).
++output-symdump := $(KBUILD_EXTMOD)/Module.symvers
+
+ ifeq ($(wildcard $(objtree)/Module.symvers),)
