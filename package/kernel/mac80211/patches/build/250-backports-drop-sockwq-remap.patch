@@ -1,0 +1,36 @@
+From: ZWRT F7615MV30 bring-up <dev@local>
+Subject: [PATCH] backports: drop the SOCKWQ -> SOCK_ASYNC remap
+
+The remap in backport-include/linux/net.h maps SOCKWQ_ASYNC_NOSPACE /
+SOCKWQ_ASYNC_WAITDATA onto the pre-4.10 SOCK_ASYNC_* names.  Its
+"#ifndef" guard can never fire: SOCKWQ_* are enum values since 4.10
+(include/linux/net.h), and the preprocessor cannot see enumerations, so
+the mapping is unconditional.  On kernels that still carry the
+SOCK_ASYNC_* compatibility aliases the mapping resolves fine, but
+vanilla 7.3 removed those aliases (linux/net.h now only defines the
+enum), so including the backport header rewrites the kernel's own
+sock.h references into undeclared identifiers:
+
+    error: 'SOCK_ASYNC_NOSPACE' undeclared (first use in this
+    function); did you mean 'SOCKWQ_ASYNC_NOSPACE'?
+
+measured on the F7615MV30 ZWRT CI build (run4, 2026-11-29, package
+kernel/mac80211 variant regular, net/wireless/util.o).
+
+Nothing in this package can build against a pre-4.10 kernel anyway
+(6.12 / 7.3 only), so the remap block is dead code: delete it instead
+of version-guarding it.
+
+--- a/backport-include/linux/net.h
++++ b/backport-include/linux/net.h
+@@ -5,10 +5,4 @@
+
+
+-#ifndef SOCKWQ_ASYNC_NOSPACE
+-#define SOCKWQ_ASYNC_NOSPACE   SOCK_ASYNC_NOSPACE
+-#endif
+-#ifndef SOCKWQ_ASYNC_WAITDATA
+-#define SOCKWQ_ASYNC_WAITDATA   SOCK_ASYNC_WAITDATA
+-#endif
+
+ #endif /* __BACKPORT_LINUX_NET_H */
