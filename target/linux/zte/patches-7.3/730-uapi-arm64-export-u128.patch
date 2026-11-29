@@ -15,7 +15,7 @@ F7615MV30 CI build 2026-11-29 (run1 died in libbpf on exactly this).
 
 --- a/arch/arm64/include/uapi/asm/ptrace.h
 +++ b/arch/arm64/include/uapi/asm/ptrace.h
-@@ -21,5 +21,14 @@
+@@ -21,6 +21,16 @@
  #define _UAPI__ASM_PTRACE_H
 
  #include <linux/types.h>
