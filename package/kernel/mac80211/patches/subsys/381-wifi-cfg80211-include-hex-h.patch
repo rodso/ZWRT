@@ -1,0 +1,20 @@
+From: ZWRT F7615MV30 bring-up <dev@local>
+Subject: [PATCH] cfg80211: include <linux/hex.h> for the whole stack
+
+Follow-up to the 380 sysfs.c fix: mac_pton() is used across the
+backports wireless stack (net/mac80211/debugfs_netdev.c - measured,
+run5 2026-11-29 -, mt76's mt7615/debugfs.c, and more), but 7.3 no
+longer brings <linux/hex.h> in through the old include chains.  Rather
+than fixing the files one by one, include it from include/net/cfg80211.h,
+which every cfg80211/mac80211/driver file in this stack already
+includes.  hex.h exists since 5.13.
+
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -20,5 +20,6 @@
+ #include <linux/netlink.h>
+ #include <linux/skbuff.h>
++#include <linux/hex.h>
+ #include <linux/nl80211.h>
+ #include <linux/if_ether.h>
+ #include <linux/ieee80211.h>
