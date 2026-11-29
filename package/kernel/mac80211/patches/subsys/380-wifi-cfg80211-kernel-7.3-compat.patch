@@ -1,0 +1,53 @@
+From: ZWRT F7615MV30 bring-up <dev@local>
+Subject: [PATCH] cfg80211: fix sysfs.c for kernel 7.3
+
+Two breaks against Linux 7.3, measured on the F7615MV30 ZWRT CI build
+(run3, 2026-11-29, package kernel/mac80211 variant regular):
+
+  * macaddress_store (from the perm-addr-change patch above this one)
+    calls mac_pton().  Its declaration lives in <linux/hex.h>, which
+    7.3 no longer pulls in through the old netdevice/device include
+    chain, so the build died with "implicit declaration of function
+    'mac_pton'".  Include it explicitly; hex.h exists since 5.13, so
+    every kernel this package builds against has it.
+
+  * struct class gained a typed namespace callback in 7.3:
+    const struct ns_common *(*namespace)(const struct device *dev)
+    - the old "return anything as const void *" form no longer
+    type-checks ("initialization of ... from incompatible pointer type
+    'const void * (*)(const struct device *)'").  Return the net
+    namespace's ns_common directly, guarded on the kernel version; the
+    net struct embeds struct ns_common ns, so nothing else changes.
+
+--- a/net/wireless/sysfs.c
++++ b/net/wireless/sysfs.c
+@@ -13,6 +13,7 @@
+ #include <linux/netdevice.h>
+ #include <linux/nl80211.h>
+ #include <linux/rtnetlink.h>
++#include <linux/hex.h>
+ #include <net/cfg80211.h>
+ #include "sysfs.h"
+ #include "core.h"
+@@ -157,6 +158,15 @@ static const void *wiphy_namespace(const
+-static const void *wiphy_namespace(const struct device *d)
+-{
+-	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
+-
+-	return wiphy_net(wiphy);
+-}
++#if LINUX_VERSION_IS_GEQ(7,3,0)
++static const struct ns_common *wiphy_namespace(const struct device *d)
++{
++	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
++
++	return &wiphy_net(wiphy)->ns;
++}
++#else
++static const void *wiphy_namespace(const struct device *d)
++{
++	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
++
++	return wiphy_net(wiphy);
++}
++#endif
