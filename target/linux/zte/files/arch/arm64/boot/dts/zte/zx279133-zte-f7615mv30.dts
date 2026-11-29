@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for ZTE ZXHN F7615MV30 (XG-PON AX3000 ONU)
+ *  - SoC:      ZTE ZXIC ZX279133 + 512 MiB DDR3
+ *  - Flash:    256 MiB SPI-NAND on &spifc (kernel 16M + shared UBI 233M)
+ *  - Ethernet: 1x 2.5GbE (Realtek RTL8221B C45 @ MDIO0 PHY 1 -> XMAC0/XPCS0)
+ *              3x 1GbE   (Internal GE PHY 0xb..0xd @ MDIO0 -> SMAC1..3)
+ *  - WiFi:     MT7916AN + MT7976DN (AX3000 2x2+2x2) on PCIe port 0
+ *  - Optical:  10G XG-PON Asymmetric BOSA on pon_i2c
+ *  - USB:      1x USB 3.0 (&usb3 @ 0x15010000) + 1x USB 2.0 (&usb2 @ 0x15008000)
+ *
+ * Board facts measured on the device: the F7615MV30 shares the F7005MV3
+ * board template line-for-line (flash layout, RTL8221B bus reset on
+ * gpio0.8, GE PHYs 0xb..0xd, PON txp on gpio2.2, optical I2C on
+ * gpio0.9/0.10); it only renames the model and mounts the WiFi pair.
+ */
+/dts-v1/;
+
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "ZTE ZXHN F7615MV30";
+	compatible = "zte,f7615mv30", "zte,f7005mv3", "zte,zx279133";
+
+	reserved-memory {
+		/* EL3 Secure Monitor / PSCI resident region (OEM patch=9ff70000) */
+		secmon_reserved: buffer@9ff70000 {
+			reg = <0x0 0x9ff70000 0x0 0x00090000>;
+			no-map;
+		};
+	};
+};
+
+/*
+ * OEM S45BSP_power_and_driver_cap (vid=5):
+ *  - 0x10e20058 = 0x228420a2: optical I2C1 (p0-8/p0-9 = gpio0.9/gpio0.10) drive
+ *  - 0x10e2006c = 0x228a2890: PON TX burst-enable (p2-2) pad drive/bias
+ */
+&pinctrl {
+	zte,pad-cfg = <0x58 0x228420a2>,
+		      <0x6c 0x228a2890>;
+};
+
+/*
+ * F7615MV30 wires p0-9 (gpio0.10) to the optical I2C1_SDA (3.3V pull-up),
+ * NOT PWM1. Remove p0-9 from inherited &pwm_pins so pwm@14f10000 does not
+ * mux p0-9 away from GPIO under strict pinmux and break &pon_i2c SDA reads.
+ */
+&pwm_pins {
+	pins = "p0-13";
+};
+
+/*
+ * Optical management bus on SoC I2C1 pads p0-8 (gpio0.9 = SCL) /
+ * p0-9 (gpio0.10 = SDA). Overriding &pon_i2c keeps the i2c0 alias
+ * (/dev/i2c-0) intact while freeing gpio0.8 for the RTL8221B reset.
+ */
+&pon_i2c {
+	scl-gpios = <&gpio0 9 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+	sda-gpios = <&gpio0 10 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+};
+
+&usb2 {
+	status = "okay";
+};
+
+&mdio0 {
+	/*
+	 * Realtek RTL8221B-VB-CG 2.5GbE PHY reset sits on gpio0.8 (p0-7),
+	 * active-low; assert 50ms / deassert 300ms matches OEM rlt8226b.ko.
+	 * Keep the reset at bus level so __mdiobus_register() releases
+	 * RTL8221B before __of_mdiobus_parse_phys() probes C45 addr 1 on
+	 * cold NAND boot (when U-Boot skips tftpboot/eth_init).
+	 */
+	reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+	reset-delay-us = <50000>;
+	reset-post-delay-us = <300000>;
+
+	rtl8221b: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <0x1>;
+	};
+};
+
+&mdio1 {
+	status = "disabled";
+};
+
+&nppt {
+	label = "lan1";
+	phy-handle = <&rtl8221b>;
+};
+
+&direct_ge_ports {
+	port@1 {
+		label = "lan2";
+	};
+
+	port@2 {
+		label = "lan3";
+	};
+
+	port@3 {
+		label = "lan4";
+	};
+};
+
+/*
+ * PON laser TX power-down sits on gpio2.2 (p2-5), active-low (LOW = TX
+ * laser enabled). Drop the inherited SG350H opsd-gpios (gpio2.1).
+ */
+&pon_port {
+	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+	/delete-property/ opsd-gpios;
+};
+
+/*
+ * MT7916AN + MT7976DN WiFi (AX3000) on PCIe port 0, the standard ZTE ZXIC
+ * + MediaTek pairing. Calibration source unmeasured so far: wire the
+ * factory EEPROM into an nvmem cell named "calibration" under the wifi
+ * node once its flash location is dumped; mt76 falls back to the chip's
+ * own OTP meanwhile.
+ */
+&pcie0 {
+	status = "okay";
+
+	pcie@0,0 {
+		reg = <0x0000 0x0 0x0 0x0 0x0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+
+		wifi@0,0 {
+			compatible = "mediatek,mt7916";
+			reg = <0x0000 0x0 0x0 0x0 0x0>;
+		};
+	};
+};
+
+&spifc {
+	spi-max-frequency = <50000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <50000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "u-boot";
+				reg = <0x00000000 0x00300000>;
+				read-only;
+			};
+
+			partition@300000 {
+				label = "others";
+				reg = <0x00300000 0x00200000>;
+				read-only;
+			};
+
+			partition@500000 {
+				label = "parameter tags";
+				reg = <0x00500000 0x00200000>;
+				read-only;
+			};
+
+			partition@700000 {
+				label = "kernel";
+				reg = <0x00700000 0x01000000>;
+			};
+
+			partition@1700000 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x01700000 0x0e900000>;
+			};
+		};
+	};
+};

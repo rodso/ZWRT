@@ -90,6 +90,24 @@ define Device/zte_f7005mv3
 endef
 TARGET_DEVICES += zte_f7005mv3
 
+# F7615MV30 shares the F7005MV3 board template and mounts the standard
+# ZXIC WiFi pairing, MT7916AN + MT7976DN (AX3000), on PCIe port 0.
+# SUPPORTED_DEVICES keeps zte,f7005mv3 so the stock-name board identifier
+# accepts this sysupgrade image directly.
+ZTE_ONU_WIFI_PACKAGES := \
+	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls
+
+define Device/zte_f7615mv30
+  $(Device/zte-xgpon-onu-nand-ubi)
+  DEVICE_VENDOR := ZTE
+  DEVICE_MODEL := ZXHN F7615MV30
+  DEVICE_DTS := zx279133-zte-f7615mv30
+  KERNEL_SIZE := 16384k
+  DEVICE_PACKAGES += $(ZTE_ONU_WIFI_PACKAGES)
+  SUPPORTED_DEVICES += zte,f7615mv30 zte,zxhn-f7615mv30 zte,f7005mv3
+endef
+TARGET_DEVICES += zte_f7615mv30
+
 define Device/zte_g7615
   $(Device/zte-xgpon-onu-nand-ubi)
   DEVICE_VENDOR := ZTE

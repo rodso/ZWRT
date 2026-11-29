@@ -1,0 +1,34 @@
+Subject: [PATCH] arm64: uapi: export __u128 for the 7.3 UAPI consumers
+
+7.3.4's arm64 UAPI asm/ptrace.h lays out the SVE vector registers and
+the PAC keys as __u128, but no UAPI header exports the type: userspace
+consumers of these headers (libbpf, and anything else including
+<asm/ptrace.h> through the toolchain sysroot) fail with
+
+    error: unknown type name '__u128'
+
+This tree selects ip-full, whose DEPENDS pulls libbpf, so the default
+ONU build cannot compile without it.  The kernel's own __u128 definition
+sits behind __KERNEL__, so export a userspace typedef guarded the same
+way - it cannot collide with the kernel-internal one.  Measured on the
+F7615MV30 CI build 2026-11-29 (run1 died in libbpf on exactly this).
+
+--- a/arch/arm64/include/uapi/asm/ptrace.h
++++ b/arch/arm64/include/uapi/asm/ptrace.h
+@@ -21,5 +21,14 @@
+ #define _UAPI__ASM_PTRACE_H
+
+ #include <linux/types.h>
+
++/*
++ * 7.3.4's UAPI uses __u128 below (SVE vector registers, PAC keys) but
++ * no UAPI header exports the type.  The kernel-internal definition sits
++ * behind __KERNEL__; this userspace typedef is guarded the same way.
++ */
++#ifndef __KERNEL__
++typedef unsigned __int128 __u128;
++typedef __int128 __s128;
++#endif
++
+ #include <asm/hwcap.h>
+ #include <asm/sve_context.h>
