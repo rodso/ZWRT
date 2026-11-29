@@ -1,0 +1,63 @@
+From: Christian Marangi <ansuelsmth@gmail.com>
+Subject: net: permit ieee80211_ptr even with no CFG80211 support
+
+Port of the 6.12 pending patch (731) to 7.3, which this line needs and
+did not have.  target/linux/generic/config-7.3 already carries
+CONFIG_CFG80211_HEADERS=y, but the patch introducing the symbol was
+never ported, so the flag was an orphan: struct net_device kept the
+plain CONFIG_CFG80211 guard and backports-6.18.26 - which references
+dev->ieee80211_ptr all over its cfg80211/mac80211 stack - failed to
+compile against a kernel with CONFIG_CFG80211 unset with
+
+    error: 'struct net_device' has no member named 'ieee80211_ptr'
+
+Measured on the F7615MV30 ZWRT CI build 2026-11-29 (run2, package
+kernel/mac80211 variant regular).
+
+Introduce a new flag CONFIG_CFG80211_HEADERS to compile in ieee80211_ptr
+even if CFG80211 support is not compiled in. This is needed for the
+backports project and for any downstream wireless driver that loads in
+the kernel dynamically.
+
+Signed-off-by: Christian Marangi <ansuelsmth@gmail.com>
+
+--- a/include/linux/netdevice.h
++++ b/include/linux/netdevice.h
+@@ -2377,7 +2377,7 @@
+ #if IS_ENABLED(CONFIG_TIPC)
+ 	struct tipc_bearer __rcu *tipc_ptr;
+ #endif
+-#if IS_ENABLED(CONFIG_CFG80211)
++#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
+ 	struct wireless_dev	*ieee80211_ptr;
+ #endif
+ #if IS_ENABLED(CONFIG_IEEE802154) || IS_ENABLED(CONFIG_6LOWPAN)
+--- a/net/batman-adv/hard-interface.c
++++ b/net/batman-adv/hard-interface.c
+@@ -333,7 +333,7 @@
+ 	if (!net_device)
+ 		return false;
+ 
+-#if IS_ENABLED(CONFIG_CFG80211)
++#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
+ 	/* cfg80211 drivers have to set ieee80211_ptr */
+ 	if (net_device->ieee80211_ptr)
+ 		return true;
+--- a/net/wireless/Kconfig
++++ b/net/wireless/Kconfig
+@@ -23,6 +23,7 @@
+ 	# using a different algorithm, though right now they shouldn't
+ 	# (this is here rather than below to allow it to be a module)
+ 	select CRYPTO_SHA256 if CFG80211_USE_KERNEL_REGDB_KEYS
++	select CFG80211_HEADERS
+ 	help
+ 	  cfg80211 is the Linux wireless LAN (802.11) configuration API.
+ 	  Enable this if you have a wireless device.
+@@ -33,4 +34,7 @@
+ 
+ 	  When built as a module it will be called cfg80211.
+ 
++config CFG80211_HEADERS
++	bool "cfg80211 - headers support"
++
+ if CFG80211
