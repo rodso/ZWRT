@@ -92,8 +92,10 @@ TARGET_DEVICES += zte_f7005mv3
 
 # F7615MV30 shares the F7005MV3 board template and mounts the standard
 # ZXIC WiFi pairing, MT7916AN + MT7976DN (AX3000), on PCIe port 0.
-# SUPPORTED_DEVICES keeps zte,f7005mv3 so the stock-name board identifier
-# accepts this sysupgrade image directly.
+# Unlike upstream's G7615AV5 profile (board-level compatible only), the
+# F7615MV30 OEM DTB reports "zte,f7005mv3" / "zte,f7615mv3", so keep
+# zte,f7005mv3 in SUPPORTED_DEVICES to let stock firmware sysupgrade
+# accept this image directly.
 ZTE_ONU_WIFI_PACKAGES := \
 	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls
 

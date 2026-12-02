@@ -9,10 +9,13 @@
  *  - Optical:  10G XG-PON Asymmetric BOSA on pon_i2c
  *  - USB:      1x USB 3.0 (&usb3 @ 0x15010000) + 1x USB 2.0 (&usb2 @ 0x15008000)
  *
- * Board facts measured on the device: the F7615MV30 shares the F7005MV3
- * board template line-for-line (flash layout, RTL8221B bus reset on
- * gpio0.8, GE PHYs 0xb..0xd, PON txp on gpio2.2, optical I2C on
- * gpio0.9/0.10); it only renames the model and mounts the WiFi pair.
+ * Board template follows fxfall/ZWRT's zx279133-zte-g7615av5.dts (the same
+ * ZX279133 XG-PON ONU skeleton). Board facts measured on the device override
+ * the G7615AV5 template where they differ: flash map (kernel @0x700000,
+ * UBI @0x1700000), RTL8221B bus reset on gpio0.8, optical I2C1 on
+ * gpio0.9/0.10, pad drive from vid=5 OEM boot cap, and PCIe WiFi.
+ * The upstream gpio-keys reset node is deliberately not copied: the
+ * F7615MV30 OEM DTB has no measured reset-key GPIO.
  */
 /dts-v1/;
 
@@ -107,11 +110,11 @@
 
 /*
  * PON laser TX power-down sits on gpio2.2 (p2-5), active-low (LOW = TX
- * laser enabled). Drop the inherited SG350H opsd-gpios (gpio2.1).
+ * laser enabled). As on G7615AV5/F7005MV3, no separate opsd-gpios pin is
+ * wired; SerDes RX_LOS/CDR reports optical signal directly.
  */
 &pon_port {
 	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
-	/delete-property/ opsd-gpios;
 };
 
 /*
