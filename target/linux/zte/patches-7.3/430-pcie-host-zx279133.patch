@@ -337,7 +337,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,199 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
@@ -383,7 +383,6 @@ new file mode 100644
 +	void __iomem		*csr;
 +	void __iomem		*phy;
 +	void __iomem		*sys;
-+	void __iomem		*top;
 +	void __iomem		*spimode;
 +	struct gpio_desc	*perst;
 +};
@@ -422,9 +421,8 @@ new file mode 100644
 +	 * link state. If a stock-boot capture shows an explicit init
 +	 * sequence, port it here.
 +	 */
-+	dev_dbg(pci->dev,
-+		"csr %px phy %px sys %px top %px spimode %px\n",
-+		zx->csr, zx->phy, zx->sys, zx->top, zx->spimode);
++	dev_dbg(pci->dev, "csr %px phy %px sys %px spimode %px\n",
++		zx->csr, zx->phy, zx->sys, zx->spimode);
 +
 +	return 0;
 +}
@@ -454,10 +452,7 @@ new file mode 100644
 +	zx->sys = devm_platform_ioremap_resource_byname(pdev, "sys");
 +	if (IS_ERR(zx->sys))
 +		return PTR_ERR(zx->sys);
-+	zx->top = devm_platform_ioremap_resource_byname(pdev, "top");
-+	if (IS_ERR(zx->top))
-+		return PTR_ERR(zx->top);
-+	/* "msi" (0x10e00000..3) sits inside "sys"; do not request it twice. */
++	/* "top" (0x10e10000..ffff) overlaps topcrm; "msi" sits in "sys"; skip both. */
 +	zx->spimode = devm_platform_ioremap_resource_byname(pdev, "spimode");
 +	if (IS_ERR(zx->spimode))
 +		return PTR_ERR(zx->spimode);
