@@ -337,7 +337,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,204 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
@@ -363,7 +363,7 @@ new file mode 100644
 + * UNMEASURED follow-ups (kept out of v1 on purpose):
 + *   - the Csr/Phy/Sys/Top bring-up sequence, needed only if firmware
 + *     leaves the link untrained
-+ *   - the "msi" sysctrl word (v1 only maps it)
++ *   - the "msi" sysctrl word (inside the "sys" window; not mapped)
 + */
 +
 +#include <linux/bitfield.h>
@@ -385,7 +385,6 @@ new file mode 100644
 +	void __iomem		*sys;
 +	void __iomem		*top;
 +	void __iomem		*spimode;
-+	void __iomem		*msi_ctrl;
 +	struct gpio_desc	*perst;
 +};
 +
@@ -424,9 +423,8 @@ new file mode 100644
 +	 * sequence, port it here.
 +	 */
 +	dev_dbg(pci->dev,
-+		"csr %px phy %px sys %px top %px spimode %px msi %px\n",
-+		zx->csr, zx->phy, zx->sys, zx->top, zx->spimode,
-+		zx->msi_ctrl);
++		"csr %px phy %px sys %px top %px spimode %px\n",
++		zx->csr, zx->phy, zx->sys, zx->top, zx->spimode);
 +
 +	return 0;
 +}
@@ -459,9 +457,7 @@ new file mode 100644
 +	zx->top = devm_platform_ioremap_resource_byname(pdev, "top");
 +	if (IS_ERR(zx->top))
 +		return PTR_ERR(zx->top);
-+	zx->msi_ctrl = devm_platform_ioremap_resource_byname(pdev, "msi");
-+	if (IS_ERR(zx->msi_ctrl))
-+		return PTR_ERR(zx->msi_ctrl);
++	/* "msi" (0x10e00000..3) sits inside "sys"; do not request it twice. */
 +	zx->spimode = devm_platform_ioremap_resource_byname(pdev, "spimode");
 +	if (IS_ERR(zx->spimode))
 +		return PTR_ERR(zx->spimode);
