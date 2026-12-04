@@ -36,7 +36,7 @@ diff --git a/drivers/pci/controller/dwc/msi-zte-zxic.c b/drivers/pci/controller/
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/msi-zte-zxic.c
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,306 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * ZTE/ZXIC MSI controller ("zte,msi-1.0-zxic").
@@ -101,6 +101,15 @@ new file mode 100644
 +	unsigned long		*vectors_in_use;
 +	struct mutex		lock;
 +	void __iomem		*vector_slave;
++};
++
++static struct irq_chip zxmsi_irq_chip = {
++	.name			= "ZXIC-MSI",
++	.irq_mask		= irq_chip_mask_parent,
++	.irq_unmask		= irq_chip_unmask_parent,
++	.irq_eoi		= irq_chip_eoi_parent,
++	.irq_set_type		= irq_chip_set_type_parent,
++	.irq_set_affinity	= irq_chip_set_affinity_parent,
 +};
 +
 +static void zxmsi_compose_msi_msg(struct irq_data *d, struct msi_msg *msg)
@@ -170,7 +179,7 @@ new file mode 100644
 +		}
 +
 +		irq_domain_set_hwirq_and_chip(domain, virq + i, bit + i,
-+					      NULL, zx);
++					      &zxmsi_irq_chip, zx);
 +	}
 +
 +	return 0;
@@ -208,6 +217,7 @@ new file mode 100644
 +	case DOMAIN_BUS_PCI_DEVICE_MSI:
 +	case DOMAIN_BUS_PCI_DEVICE_MSIX:
 +		info->chip->irq_compose_msi_msg = zxmsi_compose_msi_msg;
++		info->chip_data = domain->host_data;
 +		return true;
 +
 +	default:
