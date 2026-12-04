@@ -337,7 +337,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,324 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
@@ -553,9 +553,13 @@ new file mode 100644
 +	zx->phy = devm_platform_ioremap_resource_byname(pdev, "phy");
 +	if (IS_ERR(zx->phy))
 +		return PTR_ERR(zx->phy);
-+	zx->sys = devm_platform_ioremap_resource_byname(pdev, "sys");
-+	if (IS_ERR(zx->sys))
-+		return PTR_ERR(zx->sys);
++	/* "sys" overlaps msi0's vector-slave word; map without claiming. */
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "sys");
++	if (!res)
++		return -ENODEV;
++	zx->sys = devm_ioremap(pci->dev, res->start, resource_size(res));
++	if (!zx->sys)
++		return -ENOMEM;
 +
 +	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "top");
 +	if (res)
