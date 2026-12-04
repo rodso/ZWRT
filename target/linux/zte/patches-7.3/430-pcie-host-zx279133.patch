@@ -347,7 +347,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,341 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
@@ -507,6 +507,11 @@ new file mode 100644
 +
 +	ret = readl_poll_timeout(zx->csr + ZX_PCIE_CSR_PHY_STATUS, val,
 +				 !(val & ZX_PCIE_PHY_PLL_LOCK_1L), 100, 20000);
++	dev_info(zx->pci.dev,
++		 "serdes done: phy_status=0x%08x pll_ret=%d link=0x%08x ltssm0=0x%08x ltssm1=0x%08x\n",
++		 val, ret, readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
++		 readl(zx->sys + ZX_SYS_PCIE0_LTSSM),
++		 readl(zx->sys + ZX_SYS_PCIE1_LTSSM));
 +	if (ret)
 +		dev_warn(zx->pci.dev, "PCIe SerDes status 0x%08x did not clear\n", val);
 +
@@ -531,6 +536,12 @@ new file mode 100644
 +	val = readl(zx->sys + zx->ltssm_off);
 +	writel(val | ZX_SYS_LTSSM_EN, zx->sys + zx->ltssm_off);
 +	usleep_range(1000, 1200);
++
++	dev_info(pci->dev,
++		 "start_link: off=0x%02x ltssm=0x%08x link=0x%08x phy=0x%08x\n",
++		 zx->ltssm_off, readl(zx->sys + zx->ltssm_off),
++		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
++		 readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS));
 +
 +	return 0;
 +}
@@ -643,6 +654,12 @@ new file mode 100644
 +		dev_err(dev, "host init failed: %d\n", ret);
 +		return ret;
 +	}
++
++	dev_info(dev, "post-init: link=0x%08x phy=0x%08x ltssm=0x%08x dbg0=0x%08x\n",
++		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
++		 readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS),
++		 readl(zx->sys + zx->ltssm_off),
++		 dw_pcie_readl_dbi(&zx->pci, 0x0f4));
 +
 +	return 0;
 +}
