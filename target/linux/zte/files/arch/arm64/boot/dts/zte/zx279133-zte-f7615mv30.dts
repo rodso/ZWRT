@@ -124,8 +124,13 @@
  * node once its flash location is dumped; mt76 falls back to the chip's
  * own OTP meanwhile.
  */
+&msi0 {
+	status = "okay";
+};
+
 &pcie0 {
 	status = "okay";
+	max-link-speed = <2>;
 
 	pcie@0,0 {
 		reg = <0x0000 0x0 0x0 0x0 0x0>;
