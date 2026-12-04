@@ -347,7 +347,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,383 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
@@ -387,6 +387,23 @@ new file mode 100644
 +#define ZX_TOP_PCIE_CCI_ACLK_EN		BIT(1)
 +#define ZX_TOP_RESET_CTRL		0x0060
 +#define ZX_TOP_PCIE_PHY_RSTN		BIT(6)
++
++/* TOP CRM pcie_25m_mux at 0x10e10010 (offset 0x10 in "top" window).
++ * 1-bit select: 0 = osc25m (25 MHz XTAL), 1 = clk40m.  The vendor
++ * bootloader logs "failed to get clk40m device (parent of pcie_25m_mux)"
++ * yet leaves the mux selecting clk40m, so the SerDes PHY gets no valid
++ * reference clock and its PLL/CDR never lock.  Force osc25m here.
++ */
++#define ZX_TOP_PCIE_REF_CLK_MUX		0x0010
++#define ZX_TOP_PCIE_REF_CLK_OSC25M	0
++
++/* Standard ZX279133 SerDes PHY lock status bits (0x15204000 base). */
++#define ZX_PHY_SC_PLL			0xcc
++#define ZX_PHY_SC_PLL_LOCK		0x7
++#define ZX_PHY_PLL_STATUS		0xd0
++#define ZX_PHY_PLL_LOCK			BIT(0)
++#define ZX_PHY_RX_STATUS		0xe4
++#define ZX_PHY_CDR_LOCK			BIT(1)
 +
 +struct zx279133_pcie {
 +	struct dw_pcie		pci;
@@ -485,6 +502,20 @@ new file mode 100644
 +	writel(readl(zx->sys + ZX_SYS_PCIE1_LTSSM) & ~ZX_SYS_LTSSM_EN,
 +	       zx->sys + ZX_SYS_PCIE1_LTSSM);
 +
++	/* The bootloader left pcie_25m_mux selecting the (unregistered)
++	 * clk40m, so the SerDes PHY has no reference clock.  Select the
++	 * always-on osc25m XTAL before programming/tuning the PHY.
++	 */
++	if (zx->top) {
++		u32 ref = readl(zx->top + ZX_TOP_PCIE_REF_CLK_MUX);
++		dev_info(zx->pci.dev, "pcie_25m_mux before=0x%08x\n", ref);
++		writel((ref & ~BIT(0)) | ZX_TOP_PCIE_REF_CLK_OSC25M,
++		       zx->top + ZX_TOP_PCIE_REF_CLK_MUX);
++		udelay(20);
++		dev_info(zx->pci.dev, "pcie_25m_mux after=0x%08x\n",
++			 readl(zx->top + ZX_TOP_PCIE_REF_CLK_MUX));
++	}
++
 +	if (zx->top) {
 +		writel(readl(zx->top + ZX_TOP_RESET_CTRL) & ~ZX_TOP_PCIE_PHY_RSTN,
 +		       zx->top + ZX_TOP_RESET_CTRL);
@@ -505,17 +536,26 @@ new file mode 100644
 +	writel(val | 0x00000707, zx->phy + 0x000);
 +	usleep_range(5000, 6000);
 +
-+	ret = readl_poll_timeout(zx->csr + ZX_PCIE_CSR_PHY_STATUS, val,
-+				 !(val & ZX_PCIE_PHY_PLL_LOCK_1L), 100, 20000);
++	/* Wait for the standard SerDes PLL lock bit to actually assert.
++	 * The old check (csr+0x10cc BIT14, waiting for clear) was always
++	 * true immediately and hid the fact that the PHY PLL never locked.
++	 */
++	ret = readl_poll_timeout(zx->phy + ZX_PHY_PLL_STATUS, val,
++				 (val & ZX_PHY_PLL_LOCK) == ZX_PHY_PLL_LOCK,
++				 100, 100000);
 +	dev_info(zx->pci.dev,
-+		 "serdes done: csr10cc=0x%08x pll_ret=%d link=0x%08x ltssm=0x%08x/0x%08x phy_cc=0x%08x phy_d0=0x%08x phy_e4=0x%08x\n",
-+		 val, ret, readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
++		 "serdes done: pll_ret=%d csr10cc=0x%08x link=0x%08x ltssm=0x%08x/0x%08x phy_cc=0x%08x phy_d0=0x%08x phy_e4=0x%08x\n",
++		 ret, readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS),
++		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
 +		 readl(zx->sys + ZX_SYS_PCIE0_LTSSM),
 +		 readl(zx->sys + ZX_SYS_PCIE1_LTSSM),
-+		 readl(zx->phy + 0xcc), readl(zx->phy + 0xd0),
-+		 readl(zx->phy + 0xe4));
++		 readl(zx->phy + ZX_PHY_SC_PLL),
++		 readl(zx->phy + ZX_PHY_PLL_STATUS),
++		 readl(zx->phy + ZX_PHY_RX_STATUS));
 +	if (ret)
-+		dev_warn(zx->pci.dev, "PCIe SerDes status 0x%08x did not clear\n", val);
++		dev_warn(zx->pci.dev,
++			 "PCIe SerDes PLL did not lock (pll=0x%08x)\n",
++			 readl(zx->phy + ZX_PHY_PLL_STATUS));
 +
 +	zx_serdes_done = true;
 +out:
