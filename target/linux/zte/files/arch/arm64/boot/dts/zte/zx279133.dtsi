@@ -675,33 +675,38 @@
 		 * carries no clocks and no resets; firmware leaves the RC,
 		 * the shared PCIe PHY and the 25 MHz reference un-gated.
 		 */
-		pcie0: pcie@15200000 {
+		pcie_phy: phy@15204000 {
+			compatible = "zte,zx279133-pcie-phy";
+			reg = <0x0 0x15204000 0x0 0x1000>,
+			      <0x0 0x10e00040 0x0 0x000c>,
+			      <0x0 0x152010cc 0x0 0x0004>;
+			reg-names = "phy", "gates", "status";
+			resets = <&top_reset 6>;
+			#phy-cells = <0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&pcie0_pins &pcie1_pins>;
+		};
+
+		pcie0: pcie@1f000000 {
 			compatible = "zte,zx279133-pcie";
 			device_type = "pci";
 			#address-cells = <3>;
 			#size-cells = <2>;
 			#interrupt-cells = <1>;
 			linux,pci-domain = <0>;
-			msi-parent = <&msi0>;
-			bus-range = <0 0xff>;
+			bus-range = <0x0 0xff>;
 			num-lanes = <1>;
-			num-viewport = <1>;
-			max-link-speed = <3>;
-			reg = <0x0 0x15200000 0x0 0x2000>,
-			      <0x0 0x15204000 0x0 0x1000>,
-			      <0x0 0x1f000000 0x0 0x400000>,
+			max-link-speed = <2>;
+			reg = <0x0 0x1f000000 0x0 0x400000>,
 			      <0x0 0x2f800000 0x0 0x800000>,
-			      <0x0 0x10e00000 0x0 0x4>,
-			      <0x0 0x10e00000 0x0 0x10000>,
-			      <0x0 0x10e10000 0x0 0x10000>,
-			      <0x0 0x600060 0x0 0x4>;
-			reg-names = "csr", "phy", "dbi", "config", "msi",
-				    "sys", "top", "spimode";
-			ranges = <0x01000000 0x0 0x2f000000 0x0 0x2f000000 0x0 0x100000>,
-				 <0x02000000 0x0 0x20000000 0x0 0x20000000 0x0 0xf000000>;
+			      <0x0 0x15201008 0x0 0x0004>,
+			      <0x0 0x15201100 0x0 0x0004>;
+			reg-names = "dbi", "config", "ltssm", "link";
+			phys = <&pcie_phy>;
+			phy-names = "pcie";
+			ranges = <0x02000000 0x0 0x20000000 0x0 0x20000000 0x0 0x0f000000>;
 			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x40000000>;
 			dma-coherent;
-			interrupts = <GIC_SPI 105 IRQ_TYPE_EDGE_RISING>;
 			interrupt-map-mask = <0 0 0 7>;
 			interrupt-map = <0 0 0 1 &gic GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>,
 					<0 0 0 2 &gic GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH>,
@@ -710,38 +715,26 @@
 			status = "disabled";
 		};
 
-		/*
-		 * PCIe root port 1. Same controller shape; its own Dbi/MSI
-		 * bank (SPIs 118..149) and sysctrl MSI word at 0x10e00004.
-		 * System IRQ GIC_SPI 156 edge-rising, INTx 164..161.
-		 */
-		pcie1: pcie@15202000 {
+		pcie1: pcie@1f400000 {
 			compatible = "zte,zx279133-pcie";
 			device_type = "pci";
 			#address-cells = <3>;
 			#size-cells = <2>;
 			#interrupt-cells = <1>;
 			linux,pci-domain = <1>;
-			msi-parent = <&msi1>;
-			bus-range = <0 0xff>;
+			bus-range = <0x0 0xff>;
 			num-lanes = <1>;
-			num-viewport = <1>;
-			max-link-speed = <3>;
-			reg = <0x0 0x15202000 0x0 0x2000>,
-			      <0x0 0x15204000 0x0 0x1000>,
-			      <0x0 0x1f400000 0x0 0x400000>,
+			max-link-speed = <1>;
+			reg = <0x0 0x1f400000 0x0 0x400000>,
 			      <0x0 0x3f800000 0x0 0x800000>,
-			      <0x0 0x10e00004 0x0 0x4>,
-			      <0x0 0x10e00000 0x0 0x10000>,
-			      <0x0 0x10e10000 0x0 0x10000>,
-			      <0x0 0x60006c 0x0 0x4>;
-			reg-names = "csr", "phy", "dbi", "config", "msi",
-				    "sys", "top", "spimode";
-			ranges = <0x01000000 0x0 0x3f000000 0x0 0x3f000000 0x0 0x100000>,
-				 <0x02000000 0x0 0x30000000 0x0 0x30000000 0x0 0xf000000>;
+			      <0x0 0x15203008 0x0 0x0004>,
+			      <0x0 0x15203100 0x0 0x0004>;
+			reg-names = "dbi", "config", "ltssm", "link";
+			phys = <&pcie_phy>;
+			phy-names = "pcie";
+			ranges = <0x02000000 0x0 0x30000000 0x0 0x30000000 0x0 0x0f000000>;
 			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x40000000>;
 			dma-coherent;
-			interrupts = <GIC_SPI 156 IRQ_TYPE_EDGE_RISING>;
 			interrupt-map-mask = <0 0 0 7>;
 			interrupt-map = <0 0 0 1 &gic GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>,
 					<0 0 0 2 &gic GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>,
