@@ -13,6 +13,8 @@ Subject: [PATCH 470/490] pci: dwc: add ZTE ZX279133 PCIe host and ZXIC MSI contr
 +	depends on ARM64 || COMPILE_TEST
 +	depends on OF && PCI_MSI
 +	select PCIE_DW_HOST
++	select GENERIC_PHY
++	select RESET_CONTROLLER
 +	help
 +	  Say Y here to enable the PCIe host controller driver for the ZTE
 +	  ZX279133 (ZXIC) SoC. The controller is DesignWare based; the
@@ -347,402 +349,267 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,215 @@
 +// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * PCIe host controller driver for the ZTE ZX279133 (ZXIC) SoC.
-+ *
-+ * DesignWare based, with the two single-lane root controllers at
-+ * 0x15200000 / 0x15202000 sharing the SerDes PHY at 0x15204000.
-+ * The OEM zx133_pcie_controller_setup() SerDes table, clock gates,
-+ * PHY reset pulse and LTSSM enables below are required for link
-+ * training on boards where the bootloader does not train the link.
-+ */
-+
-+#include <linux/bitops.h>
++/* ZX279133 dual independent x1 DesignWare root ports and their shared PHY. */
 +#include <linux/delay.h>
-+#include <linux/gpio/consumer.h>
-+#include <linux/io.h>
 +#include <linux/iopoll.h>
-+#include <linux/kernel.h>
 +#include <linux/module.h>
-+#include <linux/mutex.h>
 +#include <linux/of.h>
-+#include <linux/pci.h>
++#include <linux/phy/phy.h>
 +#include <linux/platform_device.h>
++#include <linux/reset.h>
 +
 +#include "pcie-designware.h"
 +
-+#define ZX_PCIE_CSR_PHY_STATUS		0x10cc
-+#define ZX_PCIE_PHY_PLL_LOCK_1L		BIT(14)
-+#define ZX_PCIE_CSR_LINK_STATUS		0x1100
-+#define ZX_PCIE_CSR_RDLH_XMLH_UP	BIT(0)
-+
-+#define ZX_SYS_PCIE0_LTSSM		0x0040
-+#define ZX_SYS_PCIE1_LTSSM		0x0048
-+#define ZX_SYS_LTSSM_EN			BIT(0)
-+
-+#define ZX_TOP_CLK_GATE3		0x003c
-+#define ZX_TOP_PCIE_PCLK_EN		BIT(0)
-+#define ZX_TOP_PCIE_CCI_ACLK_EN		BIT(1)
-+#define ZX_TOP_RESET_CTRL		0x0060
-+#define ZX_TOP_PCIE_PHY_RSTN		BIT(6)
-+
-+/* TOP CRM pcie_25m_mux at 0x10e10010 (offset 0x10 in "top" window).
-+ * 1-bit select: 0 = osc25m (25 MHz XTAL), 1 = clk40m.  The vendor
-+ * bootloader logs "failed to get clk40m device (parent of pcie_25m_mux)"
-+ * yet leaves the mux selecting clk40m, so the SerDes PHY gets no valid
-+ * reference clock and its PLL/CDR never lock.  Force osc25m here.
-+ */
-+#define ZX_TOP_PCIE_REF_CLK_MUX		0x0010
-+#define ZX_TOP_PCIE_REF_CLK_OSC25M	1
-+
-+/* Standard ZX279133 SerDes PHY lock status bits (0x15204000 base). */
-+#define ZX_PHY_SC_PLL			0xcc
-+#define ZX_PHY_SC_PLL_LOCK		0x7
-+#define ZX_PHY_PLL_STATUS		0xd0
-+#define ZX_PHY_PLL_LOCK			BIT(0)
-+#define ZX_PHY_RX_STATUS		0xe4
-+#define ZX_PHY_CDR_LOCK			BIT(1)
-+
-+struct zx279133_pcie {
-+	struct dw_pcie		pci;
-+	void __iomem		*csr;
-+	void __iomem		*phy;
-+	void __iomem		*sys;
-+	void __iomem		*top;
-+	void __iomem		*spimode;
-+	struct gpio_desc	*perst;
-+	u32			ltssm_off;
++struct zx_pcie_phy {
++	void __iomem *base;
++	void __iomem *gates;
++	void __iomem *status;
++	struct reset_control *reset;
 +};
 +
-+struct zx_serdes_reg {
-+	u16 off;
-+	u32 val;
++/* Factory independent-lane sequence, in hardware write order. */
++static const struct {
++	u16 offset;
++	u32 value;
++} zx_x1_settings[] = {
++	{ 0x000, 0xfffff0f0 }, { 0x174, 0x00752752 }, { 0x338, 0x00752752 },
++	{ 0x17c, 0x00643643 }, { 0x340, 0x00643643 }, { 0x11c, 0x60000d10 },
++	{ 0x0a4, 0x183e0000 }, { 0x0b4, 0x0000d009 }, { 0x15c, 0x07d55000 },
++	{ 0x160, 0x030e3f00 }, { 0x168, 0x102a5880 }, { 0x16c, 0x0000000b },
++	{ 0x180, 0x01970377 }, { 0x184, 0x00190287 }, { 0x188, 0x00190028 },
++	{ 0x2e0, 0x60000d10 }, { 0x2e4, 0x08330100 }, { 0x264, 0x183e0000 },
++	{ 0x274, 0x0000d009 }, { 0x320, 0x07d55000 }, { 0x324, 0x030e3f00 },
++	{ 0x32c, 0x102a5880 }, { 0x330, 0x0000000b }, { 0x344, 0x01970377 },
++	{ 0x348, 0x00190287 }, { 0x34c, 0x00190028 }, { 0x124, 0x00c21407 },
++	{ 0x11c, 0x60000d00 }, { 0x128, 0x017c0010 }, { 0x2e8, 0x00c21407 },
++	{ 0x2e0, 0x60000d00 }, { 0x2ec, 0x017c0010 },
 +};
 +
-+/* OEM zx133_pcie_controller_setup(): 2x 1-lane mode */
-+static const struct zx_serdes_reg zx_serdes_2x1_tbl[] = {
-+	{ 0x000, 0xfffff0f0 },
-+	{ 0x174, 0x00752752 },
-+	{ 0x338, 0x00752752 },
-+	{ 0x17c, 0x00643643 },
-+	{ 0x340, 0x00643643 },
-+	{ 0x11c, 0x60000d10 },
-+	{ 0x0a4, 0x183e0000 },
-+	{ 0x0b4, 0x0000d009 },
-+	{ 0x15c, 0x07d55000 },
-+	{ 0x160, 0x030e3f00 },
-+	{ 0x168, 0x102a5880 },
-+	{ 0x16c, 0x0000000b },
-+	{ 0x180, 0x01970377 },
-+	{ 0x184, 0x00190287 },
-+	{ 0x188, 0x00190028 },
-+	{ 0x2e0, 0x60000d10 },
-+	{ 0x2e4, 0x08330100 },
-+	{ 0x264, 0x183e0000 },
-+	{ 0x274, 0x0000d009 },
-+	{ 0x320, 0x07d55000 },
-+	{ 0x324, 0x030e3f00 },
-+	{ 0x32c, 0x102a5880 },
-+	{ 0x330, 0x0000000b },
-+	{ 0x344, 0x01970377 },
-+	{ 0x348, 0x00190287 },
-+	{ 0x34c, 0x00190028 },
-+	{ 0x124, 0x00c21407 },
-+	{ 0x11c, 0x60000d00 },
-+	{ 0x128, 0x017c0010 },
-+	{ 0x2e8, 0x00c21407 },
-+	{ 0x2e0, 0x60000d00 },
-+	{ 0x2ec, 0x017c0010 },
-+};
-+
-+static DEFINE_MUTEX(zx_serdes_lock);
-+static bool zx_serdes_done;
-+
-+static struct zx279133_pcie *to_zx279133_pcie(struct dw_pcie *pci)
++static int zx_phy_init(struct phy *phy)
 +{
-+	return container_of(pci, struct zx279133_pcie, pci);
-+}
++	struct zx_pcie_phy *zx = phy_get_drvdata(phy);
++	u32 gate0 = readl(zx->gates), gate1 = readl(zx->gates + 8), val;
++	int i, ret;
 +
-+static void zx279133_pcie_enable_clks(struct zx279133_pcie *zx)
-+{
-+	u32 val;
-+
-+	if (!zx->top)
-+		return;
-+
-+	val = readl(zx->top + ZX_TOP_CLK_GATE3);
-+	if ((val & (ZX_TOP_PCIE_PCLK_EN | ZX_TOP_PCIE_CCI_ACLK_EN)) !=
-+	    (ZX_TOP_PCIE_PCLK_EN | ZX_TOP_PCIE_CCI_ACLK_EN)) {
-+		writel(val | ZX_TOP_PCIE_PCLK_EN | ZX_TOP_PCIE_CCI_ACLK_EN,
-+		       zx->top + ZX_TOP_CLK_GATE3);
-+		udelay(20);
-+	}
-+}
-+
-+static void zx279133_pcie_serdes_init_once(struct zx279133_pcie *zx)
-+{
-+	u32 val;
-+	size_t i;
-+	int ret;
-+
-+	mutex_lock(&zx_serdes_lock);
-+	if (zx_serdes_done)
-+		goto out;
-+
-+	/* Keep an already trained link from being disturbed. */
-+	if (readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS) & ZX_PCIE_CSR_RDLH_XMLH_UP) {
-+		zx_serdes_done = true;
-+		goto out;
-+	}
-+
-+	writel(readl(zx->sys + ZX_SYS_PCIE0_LTSSM) & ~ZX_SYS_LTSSM_EN,
-+	       zx->sys + ZX_SYS_PCIE0_LTSSM);
-+	writel(readl(zx->sys + ZX_SYS_PCIE1_LTSSM) & ~ZX_SYS_LTSSM_EN,
-+	       zx->sys + ZX_SYS_PCIE1_LTSSM);
-+
-+	/* The bootloader left pcie_25m_mux selecting the (unregistered)
-+	 * clk40m, so the SerDes PHY has no reference clock.  Select the
-+	 * always-on osc25m XTAL before programming/tuning the PHY.
-+	 */
-+	if (zx->top) {
-+		u32 ref = readl(zx->top + ZX_TOP_PCIE_REF_CLK_MUX);
-+		dev_info(zx->pci.dev, "pcie_25m_mux before=0x%08x\n", ref);
-+		writel((ref & ~BIT(0)) | ZX_TOP_PCIE_REF_CLK_OSC25M,
-+		       zx->top + ZX_TOP_PCIE_REF_CLK_MUX);
-+		udelay(20);
-+		dev_info(zx->pci.dev, "pcie_25m_mux after=0x%08x\n",
-+			 readl(zx->top + ZX_TOP_PCIE_REF_CLK_MUX));
-+	}
-+
-+	if (zx->top) {
-+		writel(readl(zx->top + ZX_TOP_RESET_CTRL) & ~ZX_TOP_PCIE_PHY_RSTN,
-+		       zx->top + ZX_TOP_RESET_CTRL);
-+		usleep_range(500, 600);
-+		writel(readl(zx->top + ZX_TOP_RESET_CTRL) | ZX_TOP_PCIE_PHY_RSTN,
-+		       zx->top + ZX_TOP_RESET_CTRL);
-+		usleep_range(500, 600);
-+	}
-+
-+	for (i = 0; i < ARRAY_SIZE(zx_serdes_2x1_tbl); i++)
-+		writel(zx_serdes_2x1_tbl[i].val,
-+		       zx->phy + zx_serdes_2x1_tbl[i].off);
-+
-+	val = readl(zx->phy + 0x000);
-+	writel(val | 0x00000808, zx->phy + 0x000);
-+	usleep_range(100, 150);
-+	val = readl(zx->phy + 0x000);
-+	writel(val | 0x00000707, zx->phy + 0x000);
-+	usleep_range(5000, 6000);
-+
-+	/* Wait for the standard SerDes PLL lock bit to actually assert.
-+	 * The old check (csr+0x10cc BIT14, waiting for clear) was always
-+	 * true immediately and hid the fact that the PHY PLL never locked.
-+	 */
-+	ret = readl_poll_timeout(zx->phy + ZX_PHY_PLL_STATUS, val,
-+				 (val & ZX_PHY_PLL_LOCK) == ZX_PHY_PLL_LOCK,
-+				 100, 100000);
-+	dev_info(zx->pci.dev,
-+		 "serdes done: pll_ret=%d csr10cc=0x%08x link=0x%08x ltssm=0x%08x/0x%08x phy_cc=0x%08x phy_d0=0x%08x phy_e4=0x%08x\n",
-+		 ret, readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS),
-+		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
-+		 readl(zx->sys + ZX_SYS_PCIE0_LTSSM),
-+		 readl(zx->sys + ZX_SYS_PCIE1_LTSSM),
-+		 readl(zx->phy + ZX_PHY_SC_PLL),
-+		 readl(zx->phy + ZX_PHY_PLL_STATUS),
-+		 readl(zx->phy + ZX_PHY_RX_STATUS));
++	writel(gate0 & ~BIT(0), zx->gates);
++	writel(gate1 & ~BIT(0), zx->gates + 8);
++	ret = reset_control_assert(zx->reset);
 +	if (ret)
-+		dev_warn(zx->pci.dev,
-+			 "PCIe SerDes PLL did not lock (pll=0x%08x)\n",
-+			 readl(zx->phy + ZX_PHY_PLL_STATUS));
-+
-+	zx_serdes_done = true;
-+out:
-+	mutex_unlock(&zx_serdes_lock);
-+}
-+
-+static bool zx279133_pcie_link_up(struct dw_pcie *pci)
-+{
-+	struct zx279133_pcie *zx = to_zx279133_pcie(pci);
-+
-+	return !!(readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS) &
-+		  ZX_PCIE_CSR_RDLH_XMLH_UP);
-+}
-+
-+static int zx279133_pcie_start_link(struct dw_pcie *pci)
-+{
-+	struct zx279133_pcie *zx = to_zx279133_pcie(pci);
-+	u32 val;
-+
-+	val = readl(zx->sys + zx->ltssm_off);
-+	writel(val | ZX_SYS_LTSSM_EN, zx->sys + zx->ltssm_off);
-+	usleep_range(1000, 1200);
-+
-+	dev_info(pci->dev,
-+		 "start_link: off=0x%02x ltssm=0x%08x link=0x%08x phy=0x%08x\n",
-+		 zx->ltssm_off, readl(zx->sys + zx->ltssm_off),
-+		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
-+		 readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS));
-+
++		goto restore;
++	usleep_range(1000, 1500);
++	ret = reset_control_deassert(zx->reset);
++	if (ret)
++		goto restore;
++	for (i = 0; i < ARRAY_SIZE(zx_x1_settings); i++)
++		writel(zx_x1_settings[i].value, zx->base + zx_x1_settings[i].offset);
++	writel(readl(zx->base) | 0x808, zx->base);
++	msleep(10);
++	writel(readl(zx->base) | 0x707, zx->base);
++	msleep(500);
++	ret = readl_poll_timeout(zx->status, val, !(val & BIT(14)), 1000, 1000000);
++	if (ret)
++		goto restore;
++	writel(gate0 | BIT(0), zx->gates);
++	writel(gate1 | BIT(0), zx->gates + 8);
 +	return 0;
++restore:
++	writel(gate0, zx->gates);
++	writel(gate1, zx->gates + 8);
++	return dev_err_probe(&phy->dev, ret, "PCIe PHY initialization failed\n");
 +}
 +
-+static void zx279133_pcie_stop_link(struct dw_pcie *pci)
-+{
-+	struct zx279133_pcie *zx = to_zx279133_pcie(pci);
-+
-+	writel(readl(zx->sys + zx->ltssm_off) & ~ZX_SYS_LTSSM_EN,
-+	       zx->sys + zx->ltssm_off);
-+}
-+
-+static const struct dw_pcie_ops zx279133_dw_pcie_ops = {
-+	.link_up	= zx279133_pcie_link_up,
-+	.start_link	= zx279133_pcie_start_link,
-+	.stop_link	= zx279133_pcie_stop_link,
++static const struct phy_ops zx_phy_ops = {
++	.init = zx_phy_init,
++	.owner = THIS_MODULE,
 +};
 +
-+static int zx279133_pcie_init(struct dw_pcie_rp *pp)
-+{
-+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
-+	struct platform_device *pdev = to_platform_device(pci->dev);
-+	struct zx279133_pcie *zx = to_zx279133_pcie(pci);
-+	struct resource *res;
-+	struct gpio_desc *perst;
-+
-+	zx->csr = devm_platform_ioremap_resource_byname(pdev, "csr");
-+	if (IS_ERR(zx->csr))
-+		return PTR_ERR(zx->csr);
-+	zx->phy = devm_platform_ioremap_resource_byname(pdev, "phy");
-+	if (IS_ERR(zx->phy))
-+		return PTR_ERR(zx->phy);
-+	/* "sys" overlaps msi0's vector-slave word; map without claiming. */
-+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "sys");
-+	if (!res)
-+		return -ENODEV;
-+	zx->sys = devm_ioremap(pci->dev, res->start, resource_size(res));
-+	if (!zx->sys)
-+		return -ENOMEM;
-+
-+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "top");
-+	if (res)
-+		zx->top = devm_ioremap(pci->dev, res->start, resource_size(res));
-+	zx->spimode = devm_platform_ioremap_resource_byname(pdev, "spimode");
-+	if (IS_ERR(zx->spimode))
-+		return PTR_ERR(zx->spimode);
-+
-+	zx279133_pcie_enable_clks(zx);
-+	zx279133_pcie_serdes_init_once(zx);
-+	zx279133_pcie_start_link(pci);
-+
-+	perst = devm_gpiod_get_optional(pci->dev, "perst", GPIOD_OUT_HIGH);
-+	if (IS_ERR(perst))
-+		return PTR_ERR(perst);
-+	zx->perst = perst;
-+
-+	return 0;
-+}
-+
-+static void zx279133_pcie_deinit(struct dw_pcie_rp *pp)
-+{
-+	struct dw_pcie *pci = to_dw_pcie_from_pp(pp);
-+	struct zx279133_pcie *zx = to_zx279133_pcie(pci);
-+
-+	if (zx->perst)
-+		gpiod_set_value_cansleep(zx->perst, 1);
-+}
-+
-+static const struct dw_pcie_host_ops zx279133_host_ops = {
-+	.init	= zx279133_pcie_init,
-+	.deinit	= zx279133_pcie_deinit,
-+};
-+
-+static int zx279133_pcie_probe(struct platform_device *pdev)
++static int zx_phy_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
-+	struct zx279133_pcie *zx;
-+	struct dw_pcie *pci;
-+	struct resource *res;
-+	int ret;
++	struct phy_provider *provider;
++	struct zx_pcie_phy *zx;
++	struct phy *phy;
 +
 +	zx = devm_kzalloc(dev, sizeof(*zx), GFP_KERNEL);
 +	if (!zx)
 +		return -ENOMEM;
++	zx->base = devm_platform_ioremap_resource_byname(pdev, "phy");
++	if (IS_ERR(zx->base))
++		return PTR_ERR(zx->base);
++	zx->gates = devm_platform_ioremap_resource_byname(pdev, "gates");
++	if (IS_ERR(zx->gates))
++		return PTR_ERR(zx->gates);
++	zx->status = devm_platform_ioremap_resource_byname(pdev, "status");
++	if (IS_ERR(zx->status))
++		return PTR_ERR(zx->status);
++	zx->reset = devm_reset_control_get_exclusive(dev, NULL);
++	if (IS_ERR(zx->reset))
++		return dev_err_probe(dev, PTR_ERR(zx->reset), "PCIe PHY reset\n");
++	phy = devm_phy_create(dev, NULL, &zx_phy_ops);
++	if (IS_ERR(phy))
++		return PTR_ERR(phy);
++	phy_set_drvdata(phy, zx);
++	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
++	return PTR_ERR_OR_ZERO(provider);
++}
 +
-+	pci = &zx->pci;
-+	pci->dev = dev;
-+	pci->ops = &zx279133_dw_pcie_ops;
-+	zx->pci.pp.ops = &zx279133_host_ops;
++struct zx_pcie {
++	struct dw_pcie dw;
++	void __iomem *ltssm;
++	void __iomem *link;
++	struct phy *phy;
++};
 +
-+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "csr");
-+	if (!res)
-+		return dev_err_probe(dev, -ENODEV, "missing csr resource\n");
-+	switch (res->start & 0xffff) {
-+	case 0x0000:
-+		zx->ltssm_off = ZX_SYS_PCIE0_LTSSM;
-+		break;
-+	case 0x2000:
-+		zx->ltssm_off = ZX_SYS_PCIE1_LTSSM;
-+		break;
-+	default:
-+		zx->ltssm_off = ZX_SYS_PCIE0_LTSSM;
-+		break;
-+	}
++static int zx_start_link(struct dw_pcie *dw)
++{
++	struct zx_pcie *zx = container_of(dw, struct zx_pcie, dw);
 +
-+	platform_set_drvdata(pdev, zx);
-+
-+	ret = dw_pcie_host_init(&zx->pci.pp);
-+	if (ret) {
-+		dev_err(dev, "host init failed: %d\n", ret);
-+		return ret;
-+	}
-+
-+	dev_info(dev, "post-init: link=0x%08x phy=0x%08x ltssm=0x%08x dbg0=0x%08x\n",
-+		 readl(zx->csr + ZX_PCIE_CSR_LINK_STATUS),
-+		 readl(zx->csr + ZX_PCIE_CSR_PHY_STATUS),
-+		 readl(zx->sys + zx->ltssm_off),
-+		 dw_pcie_readl_dbi(&zx->pci, 0x0f4));
-+
++	writel(readl(zx->ltssm) | BIT(11), zx->ltssm);
 +	return 0;
 +}
 +
-+static void zx279133_pcie_remove(struct platform_device *pdev)
++static void zx_stop_link(struct dw_pcie *dw)
 +{
-+	struct zx279133_pcie *zx = platform_get_drvdata(pdev);
++	struct zx_pcie *zx = container_of(dw, struct zx_pcie, dw);
 +
-+	dw_pcie_host_deinit(&zx->pci.pp);
++	writel(readl(zx->ltssm) & ~BIT(11), zx->ltssm);
 +}
 +
-+static const struct of_device_id zx279133_pcie_of_match[] = {
-+	{ .compatible = "zte,zx279133-pcie" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, zx279133_pcie_of_match);
++static bool zx_link_up(struct dw_pcie *dw)
++{
++	struct zx_pcie *zx = container_of(dw, struct zx_pcie, dw);
 +
-+static struct platform_driver zx279133_pcie_driver = {
-+	.probe	= zx279133_pcie_probe,
-+	.remove	= zx279133_pcie_remove,
-+	.driver	= {
-+		.name		= "zx279133-pcie",
-+		.of_match_table	= zx279133_pcie_of_match,
-+	},
-+};
-+builtin_platform_driver(zx279133_pcie_driver);
++	return readl(zx->link) & BIT(0);
++}
 +
-+MODULE_DESCRIPTION("ZTE ZX279133 PCIe host controller driver");
-+MODULE_LICENSE("GPL");
++static int zx_host_init(struct dw_pcie_rp *pp)
++{
++	struct zx_pcie *zx = container_of(to_dw_pcie_from_pp(pp), struct zx_pcie, dw);
++
++	return phy_init(zx->phy);
++}
++
++static void zx_host_deinit(struct dw_pcie_rp *pp)
++{
++	struct zx_pcie *zx = container_of(to_dw_pcie_from_pp(pp), struct zx_pcie, dw);
++
++	phy_exit(zx->phy);
++}
++
++static int zx_external_msi(struct dw_pcie_rp *pp)
++{
++	/* This SoC has an external MSI router. This port uses wired INTx. */
++	return 0;
++}
++
++static const struct dw_pcie_ops zx_dw_ops = {
++	.start_link = zx_start_link,
++	.stop_link = zx_stop_link,
++	.link_up = zx_link_up,
++};
++
++static const struct dw_pcie_host_ops zx_host_ops = {
++	.init = zx_host_init,
++	.deinit = zx_host_deinit,
++	.msi_init = zx_external_msi,
++};
++
++static int zx_host_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct zx_pcie *zx;
++
++	zx = devm_kzalloc(dev, sizeof(*zx), GFP_KERNEL);
++	if (!zx)
++		return -ENOMEM;
++	zx->ltssm = devm_platform_ioremap_resource_byname(pdev, "ltssm");
++	if (IS_ERR(zx->ltssm))
++		return PTR_ERR(zx->ltssm);
++	zx->link = devm_platform_ioremap_resource_byname(pdev, "link");
++	if (IS_ERR(zx->link))
++		return PTR_ERR(zx->link);
++	zx->phy = devm_phy_get(dev, "pcie");
++	if (IS_ERR(zx->phy))
++		return dev_err_probe(dev, PTR_ERR(zx->phy), "shared PCIe PHY\n");
++	zx->dw.dev = dev;
++	zx->dw.ops = &zx_dw_ops;
++	zx->dw.pp.ops = &zx_host_ops;
++	platform_set_drvdata(pdev, zx);
++	return dw_pcie_host_init(&zx->dw.pp);
++}
++
++static void zx_host_remove(struct platform_device *pdev)
++{
++	struct zx_pcie *zx = platform_get_drvdata(pdev);
++
++	dw_pcie_host_deinit(&zx->dw.pp);
++}
++
++static const struct of_device_id zx_phy_match[] = {
++	{ .compatible = "zte,zx279133-pcie-phy" }, {}
++};
++static const struct of_device_id zx_host_match[] = {
++	{ .compatible = "zte,zx279133-pcie" }, {}
++};
++
++static struct platform_driver zx_phy_driver = {
++	.probe = zx_phy_probe,
++	.driver = { .name = "zx279133-pcie-phy", .of_match_table = zx_phy_match },
++};
++static struct platform_driver zx_host_driver = {
++	.probe = zx_host_probe,
++	.remove = zx_host_remove,
++	.driver = { .name = "zx279133-pcie", .of_match_table = zx_host_match },
++};
++builtin_platform_driver(zx_phy_driver);
++builtin_platform_driver(zx_host_driver);
 -- 
 2.39.5
--- 
-2.39.5
--- 
-2.39.5
--- 
-2.39.5
--- 
-2.39.5
--- 
-2.39.5
-
-
-
+--- a/drivers/pinctrl/pinctrl-zx279133.c
++++ b/drivers/pinctrl/pinctrl-zx279133.c
+@@ -72,6 +72,8 @@
+ };
+ 
+ static const char * const zx279133_pon_ben_groups[] = { "p2-2" };
++static const char * const zx279133_pcie0_groups[] = { "p4-2", "p4-3" };
++static const char * const zx279133_pcie1_groups[] = { "p4-4", "p4-5" };
+ 
+ enum zx279133_mux_function {
+ 	ZX279133_MUX_GPIO,
+@@ -79,6 +81,8 @@
+ 	ZX279133_MUX_PWM,
+ 	ZX279133_MUX_I2C0,
+ 	ZX279133_MUX_PON_BEN,
++	ZX279133_MUX_PCIE0,
++	ZX279133_MUX_PCIE1,
+ };
+ 
+ static const struct pinfunction zx279133_functions[] = {
+@@ -92,6 +96,10 @@
+ 			    ARRAY_SIZE(zx279133_i2c0_groups)),
+ 	PINCTRL_PINFUNCTION("pon_ben", zx279133_pon_ben_groups,
+ 			    ARRAY_SIZE(zx279133_pon_ben_groups)),
++	PINCTRL_PINFUNCTION("pcie0", zx279133_pcie0_groups,
++			    ARRAY_SIZE(zx279133_pcie0_groups)),
++	PINCTRL_PINFUNCTION("pcie1", zx279133_pcie1_groups,
++			    ARRAY_SIZE(zx279133_pcie1_groups)),
+ };
+ 
+ static const struct zx279133_mux_range zx279133_mux_ranges[][6] = {
+@@ -240,6 +248,14 @@
+ 		if (group == 12 || group == 13)
+ 			return zx279133_set_pin_mux(pctldev, group, 2);
+ 		return -EINVAL;
++	case ZX279133_MUX_PCIE0:
++		if (group != 58 && group != 59)
++			return -EINVAL;
++		return zx279133_set_pin_mux(pctldev, group, 0);
++	case ZX279133_MUX_PCIE1:
++		if (group != 60 && group != 61)
++			return -EINVAL;
++		return zx279133_set_pin_mux(pctldev, group, 0);
+ 	case ZX279133_MUX_I2C0:
+ 		if (group != 6 && group != 7)
+ 			return -EINVAL;
