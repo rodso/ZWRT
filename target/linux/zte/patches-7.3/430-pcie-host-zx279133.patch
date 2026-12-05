@@ -395,7 +395,7 @@ new file mode 100644
 + * reference clock and its PLL/CDR never lock.  Force osc25m here.
 + */
 +#define ZX_TOP_PCIE_REF_CLK_MUX		0x0010
-+#define ZX_TOP_PCIE_REF_CLK_OSC25M	0
++#define ZX_TOP_PCIE_REF_CLK_OSC25M	1
 +
 +/* Standard ZX279133 SerDes PHY lock status bits (0x15204000 base). */
 +#define ZX_PHY_SC_PLL			0xcc
