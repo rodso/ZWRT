@@ -328,7 +328,6 @@ new file mode 100644
 +		 zx->spi[0]);
 +	return 0;
 +}
-+
 +phys_addr_t zxmsi_get_doorbell(struct device *dev)
 +{
 +	struct zxmsi *zx = dev_get_drvdata(dev);
