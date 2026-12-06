@@ -124,31 +124,6 @@
  * node once its flash location is dumped; mt76 falls back to the chip's
  * own OTP meanwhile.
  */
-&pinctrl {
-	pcie0_pins: pcie0-pins {
-		function = "pcie0";
-		pins = "p4-2", "p4-3";
-	};
-
-	pcie1_pins: pcie1-pins {
-		function = "pcie1";
-		pins = "p4-4", "p4-5";
-	};
-};
-
-&pcie_phy {
-	pinctrl-names = "default";
-	pinctrl-0 = <&pcie0_pins &pcie1_pins>;
-};
-
-&msi0 {
-	status = "okay";
-};
-
-&msi1 {
-	status = "okay";
-};
-
 &pcie0 {
 	status = "okay";
 };
