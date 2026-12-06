@@ -97,7 +97,7 @@ TARGET_DEVICES += zte_f7005mv3
 # zte,f7005mv3 in SUPPORTED_DEVICES to let stock firmware sysupgrade
 # accept this image directly.
 ZTE_ONU_WIFI_PACKAGES := \
-	kmod-mt7915e kmod-mt7916-firmware wpad-basic-mbedtls
+	kmod-zte-mt7916-mtwifi zte-mtwifi-support luci-app-zte-mtwifi
 
 define Device/zte_f7615mv30
   $(Device/zte-xgpon-onu-nand-ubi)
