@@ -141,6 +141,14 @@
 	pinctrl-0 = <&pcie0_pins &pcie1_pins>;
 };
 
+&msi0 {
+	status = "okay";
+};
+
+&msi1 {
+	status = "okay";
+};
+
 &pcie0 {
 	status = "okay";
 };
