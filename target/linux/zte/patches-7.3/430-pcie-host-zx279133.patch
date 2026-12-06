@@ -374,7 +374,7 @@ diff --git a/drivers/pci/controller/dwc/pcie-zx279133.c b/drivers/pci/controller
 new file mode 100644
 --- /dev/null
 +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,281 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* ZX279133 dual independent x1 DesignWare root ports and their shared PHY. */
 +#include <linux/delay.h>
@@ -382,6 +382,7 @@ new file mode 100644
 +#include <linux/module.h>
 +#include <linux/msi.h>
 +#include <linux/of.h>
++#include <linux/of_platform.h>
 +#include <linux/phy/phy.h>
 +#include <linux/platform_device.h>
 +#include <linux/reset.h>
