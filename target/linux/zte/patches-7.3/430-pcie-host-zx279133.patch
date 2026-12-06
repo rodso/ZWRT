@@ -4,7 +4,7 @@ Subject: [PATCH 470/490] pci: dwc: add ZTE ZX279133 PCIe host and ZXIC MSI contr
 
 --- a/drivers/pci/controller/dwc/Kconfig
 +++ b/drivers/pci/controller/dwc/Kconfig
-@@ -25,6 +25,20 @@
+@@ -25,6 +25,19 @@
  config PCIE_DW_EP
  	bool
  	select PCIE_DW
