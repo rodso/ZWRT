@@ -322,6 +322,13 @@ new file mode 100644
 +
 +	platform_set_drvdata(pdev, zx);
 +
++	dev_info(dev,
++		 "doorbell %pap stride %u data %u, %u vectors, first SPI %u\n",
++		 &zx->doorbell, zx->stride, zx->data, zx->num_vectors,
++		 zx->spi[0]);
++	return 0;
++}
++
 +phys_addr_t zxmsi_get_doorbell(struct device *dev)
 +{
 +	struct zxmsi *zx = dev_get_drvdata(dev);
@@ -329,12 +336,6 @@ new file mode 100644
 +}
 +EXPORT_SYMBOL_GPL(zxmsi_get_doorbell);
 +
-+	dev_info(dev,
-+		 "doorbell %pap stride %u data %u, %u vectors, first SPI %u\n",
-+		 &zx->doorbell, zx->stride, zx->data, zx->num_vectors,
-+		 zx->spi[0]);
-+	return 0;
-+}
 +
 +static const struct of_device_id zxmsi_of_match[] = {
 +	{ .compatible = "zte,msi-1.0-zxic" },
