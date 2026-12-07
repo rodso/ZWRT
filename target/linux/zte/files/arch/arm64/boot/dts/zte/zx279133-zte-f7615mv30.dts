@@ -124,6 +124,20 @@
  * node once its flash location is dumped; mt76 falls back to the chip's
  * own OTP meanwhile.
  */
+/*
+ * ZXIC MSI controllers for the two PCIe Root Ports. The dtsi defines the
+ * nodes but leaves them disabled; without them the MT7916 endpoints get
+ * irq=0 and mt_wifi's request_irq() fails with -EINVAL, so ra0/rax0 cannot
+ * be brought up. Enable both banks (SPIs 67..98 / 118..149).
+ */
+&msi0 {
+	status = "okay";
+};
+
+&msi1 {
+	status = "okay";
+};
+
 &pcie0 {
 	status = "okay";
 };
