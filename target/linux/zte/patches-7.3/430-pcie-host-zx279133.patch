@@ -241,7 +241,7 @@ new file mode 100644
 +	.supported_flags	= ZXMSI_FLAGS_SUPPORTED,
 +	.required_flags		= ZXMSI_FLAGS_REQUIRED,
 +	.chip_flags		= MSI_CHIP_FLAG_SET_EOI,
-+	.bus_select_token	= DOMAIN_BUS_NEXUS,
++	.bus_select_token	= DOMAIN_BUS_PCI_MSI,
 +	.bus_select_mask	= MATCH_PCI_MSI,
 +	.prefix			= "ZXIC-MSI-",
 +	.init_dev_msi_info	= zxmsi_init_dev_msi_info,
