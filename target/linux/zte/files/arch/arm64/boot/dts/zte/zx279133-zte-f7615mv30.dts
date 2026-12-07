@@ -26,6 +26,12 @@
 	compatible = "zte,f7615mv30", "zte,f7005mv3", "zte,zx279133";
 
 	reserved-memory {
+		/* 32 MiB Wi-Fi WOE hardware offload window (0x93000000) */
+		woe_ddr_reserved: buffer@93000000 {
+			reg = <0x0 0x93000000 0x0 0x02000000>;
+			no-map;
+		};
+
 		/* EL3 Secure Monitor / PSCI resident region (OEM patch=9ff70000) */
 		secmon_reserved: buffer@9ff70000 {
 			reg = <0x0 0x9ff70000 0x0 0x00090000>;
@@ -124,28 +130,12 @@
  * node once its flash location is dumped; mt76 falls back to the chip's
  * own OTP meanwhile.
  */
-/*
- * ZXIC MSI controllers for the two PCIe Root Ports. The dtsi defines the
- * nodes but leaves them disabled; without them the MT7916 endpoints get
- * irq=0 and mt_wifi's request_irq() fails with -EINVAL, so ra0/rax0 cannot
- * be brought up. Enable both banks (SPIs 67..98 / 118..149).
- */
-&msi0 {
-	status = "okay";
-};
-
-&msi1 {
-	status = "okay";
-};
-
 &pcie0 {
 	status = "okay";
-	msi-parent = <&msi0>;
 };
 
 &pcie1 {
 	status = "okay";
-	msi-parent = <&msi1>;
 
 	pcie@0,0 {
 		device_type = "pci";
@@ -209,4 +199,9 @@
 			};
 		};
 	};
+};
+
+&woe {
+	memory-region = <&woe_ddr_reserved>;
+	status = "okay";
 };
