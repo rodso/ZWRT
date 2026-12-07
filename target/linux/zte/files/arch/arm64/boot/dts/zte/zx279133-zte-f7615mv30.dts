@@ -140,10 +140,12 @@
 
 &pcie0 {
 	status = "okay";
+	msi-parent = <&msi0>;
 };
 
 &pcie1 {
 	status = "okay";
+	msi-parent = <&msi1>;
 
 	pcie@0,0 {
 		device_type = "pci";
