@@ -8,7 +8,7 @@ Subject: [PATCH 470/490] pci: dwc: add ZTE ZX279133 PCIe host and ZXIC MSI contr
  config PCIE_DW_EP
  	bool
  	select PCIE_DW
-+config PCIE_ZX279133_HOST
++config PCIE_ZX279133
 +	bool "ZTE ZX279133 PCIe host controller"
 +	depends on ARM64 || COMPILE_TEST
 +	depends on OF && PCI_MSI
@@ -30,7 +30,7 @@ Subject: [PATCH 470/490] pci: dwc: add ZTE ZX279133 PCIe host and ZXIC MSI contr
  obj-$(CONFIG_PCIE_DW_HOST) += pcie-designware-host.o
  obj-$(CONFIG_PCIE_DW_EP) += pcie-designware-ep.o
  obj-$(CONFIG_PCIE_DW_PLAT) += pcie-designware-plat.o
-+obj-$(CONFIG_PCIE_ZX279133_HOST) += pcie-zx279133.o msi-zte-zxic.o
++obj-$(CONFIG_PCIE_ZX279133) += pcie-zx279133.o msi-zte-zxic.o
  obj-$(CONFIG_PCIE_AMD_MDB) += pcie-amd-mdb.o
  obj-$(CONFIG_PCIE_BT1) += pcie-bt1.o
  obj-$(CONFIG_PCI_DRA7XX) += pci-dra7xx.o
