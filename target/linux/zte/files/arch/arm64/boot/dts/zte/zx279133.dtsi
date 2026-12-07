@@ -647,31 +647,37 @@
 		 * 4 MiB Dbi window and each vector is a dedicated GIC SPI.
 		 * Vendor "msi_num" for this bank: SPIs 67..98.
 		 */
-		msi0: msi@1f000000 {
-			compatible = "zte,msi-1.0-zxic";
+		msi0: msi-controller@1f000000 {
+			compatible = "zte,zx279133-msi", "zte,msi-1.0-zxic-133",
+			     "zte,msi-1.0-zxic";
 			reg = <0x0 0x1f000000 0x0 0x400000>,
 			      <0x0 0x15204000 0x0 0x1000>,
 			      <0x0 0x10e00000 0x0 0x4>;
-			reg-names = "dbi", "phy", "vector-slave";
+			reg-names = "dbi", "phy", "vector_slave";
 			interrupt-parent = <&gic>;
 			msi-controller;
-			zte,msi-num = <67 68 69 70 71 72 73 74 75 76
+			#msi-cells = <0>;
+			num-vectors = <32>;
+			msi_num = <67 68 69 70 71 72 73 74 75 76
 				       77 78 79 80 81 82 83 84 85 86
 				       87 88 89 90 91 92 93 94 95 96
 				       97 98>;
 			status = "disabled";
 		};
 
-		msi1: msi@1f400000 {
-			compatible = "zte,msi-1.0-zxic";
+		msi1: msi-controller@1f400000 {
+			compatible = "zte,zx279133-msi", "zte,msi-1.0-zxic-133",
+			     "zte,msi-1.0-zxic";
 			reg = <0x0 0x1f400000 0x0 0x400000>,
 			      <0x0 0x15204000 0x0 0x1000>,
 			      <0x0 0x10e00004 0x0 0x4>;
-			reg-names = "dbi", "phy", "vector-slave";
+			reg-names = "dbi", "phy", "vector_slave";
 			interrupt-parent = <&gic>;
 			msi-controller;
+			#msi-cells = <0>;
+			num-vectors = <32>;
 			/* Vendor "msi_num" for this bank: SPIs 118..149. */
-			zte,msi-num = <118 119 120 121 122 123 124 125 126 127
+			msi_num = <118 119 120 121 122 123 124 125 126 127
 				       128 129 130 131 132 133 134 135 136 137
 				       138 139 140 141 142 143 144 145 146 147
 				       148 149>;
@@ -697,23 +703,26 @@
 			pinctrl-0 = <&pcie0_pins &pcie1_pins>;
 		};
 
-		pcie0: pcie@1f000000 {
-			compatible = "zte,zx279133-pcie";
+		pcie0: pcie@15200000 {
+			compatible = "zte,zx279133-pcie", "zte,ZX279133-pcie";
 			device_type = "pci";
 			#address-cells = <3>;
 			#size-cells = <2>;
 			#interrupt-cells = <1>;
 			linux,pci-domain = <0>;
+			msi-parent = <&msi0>;
 			bus-range = <0x0 0xff>;
 			num-lanes = <1>;
 			max-link-speed = <2>;
-			reg = <0x0 0x1f000000 0x0 0x400000>,
+			reg = <0x0 0x15200000 0x0 0x2000>,
+			      <0x0 0x15204000 0x0 0x1000>,
+			      <0x0 0x1f000000 0x0 0x400000>,
 			      <0x0 0x2f800000 0x0 0x800000>,
-			      <0x0 0x15201008 0x0 0x0004>,
-			      <0x0 0x15201100 0x0 0x0004>;
-			reg-names = "dbi", "config", "ltssm", "link";
-			phys = <&pcie_phy>;
-			phy-names = "pcie";
+			      <0x0 0x10e00000 0x0 0x4>,
+			      <0x0 0x10e00000 0x0 0x10000>,
+			      <0x0 0x10e10000 0x0 0x10000>,
+			      <0x0 0x00600060 0x0 0x4>;
+			reg-names = "csr", "phy", "dbi", "config", "msi", "sys", "top", "spimode";
 			ranges = <0x02000000 0x0 0x20000000 0x0 0x20000000 0x0 0x0f000000>;
 			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x40000000>;
 			dma-coherent;
@@ -725,23 +734,26 @@
 			status = "disabled";
 		};
 
-		pcie1: pcie@1f400000 {
-			compatible = "zte,zx279133-pcie";
+		pcie1: pcie@15202000 {
+			compatible = "zte,zx279133-pcie", "zte,ZX279133-pcie";
 			device_type = "pci";
 			#address-cells = <3>;
 			#size-cells = <2>;
 			#interrupt-cells = <1>;
 			linux,pci-domain = <1>;
+			msi-parent = <&msi1>;
 			bus-range = <0x0 0xff>;
 			num-lanes = <1>;
 			max-link-speed = <1>;
-			reg = <0x0 0x1f400000 0x0 0x400000>,
+			reg = <0x0 0x15202000 0x0 0x2000>,
+			      <0x0 0x15204000 0x0 0x1000>,
+			      <0x0 0x1f400000 0x0 0x400000>,
 			      <0x0 0x3f800000 0x0 0x800000>,
-			      <0x0 0x15203008 0x0 0x0004>,
-			      <0x0 0x15203100 0x0 0x0004>;
-			reg-names = "dbi", "config", "ltssm", "link";
-			phys = <&pcie_phy>;
-			phy-names = "pcie";
+			      <0x0 0x10e00004 0x0 0x4>,
+			      <0x0 0x10e00000 0x0 0x10000>,
+			      <0x0 0x10e10000 0x0 0x10000>,
+			      <0x0 0x0060006c 0x0 0x4>;
+			reg-names = "csr", "phy", "dbi", "config", "msi", "sys", "top", "spimode";
 			ranges = <0x02000000 0x0 0x30000000 0x0 0x30000000 0x0 0x0f000000>;
 			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x40000000>;
 			dma-coherent;
