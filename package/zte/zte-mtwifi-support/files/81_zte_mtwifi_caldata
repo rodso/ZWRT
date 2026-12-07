@@ -109,25 +109,39 @@ zte_mtwifi_stage_caldata() {
 
 	zte_mtwifi_has_pcie_wifi || return 0
 	[ -x /usr/sbin/zte-wlan-caldata ] || return 0
-	grep -q '"wlan"' /proc/mtd 2>/dev/null || return 0
 
 	mkdir -p /tmp/zte-mtwifi /lib/firmware/e2p /lib/firmware/mediatek /etc/wireless/mt7916
-	if [ ! -s "$stage" ] || [ ! -s "$stage_mt76" ]; then
-		/usr/sbin/zte-wlan-caldata -o "$stage" -e "$stage_mt76" >/dev/null 2>&1 || return 0
+
+	# Some boards (e.g. ZTE F7615MV30) have no dedicated "wlan" MTD
+	# partition, so zte-wlan-caldata cannot extract a factory EEPROM.
+	# Do not let that block generation of l1profile.dat: mt_wifi falls
+	# back to the chip's default iPAiLNA image and still creates ra0/rax0.
+	local has_caldata=0
+	if grep -q '"wlan"' /proc/mtd 2>/dev/null; then
+		if [ ! -s "$stage" ] || [ ! -s "$stage_mt76" ]; then
+			/usr/sbin/zte-wlan-caldata -o "$stage" -e "$stage_mt76" >/dev/null 2>&1
+		fi
+		[ -s "$stage" ] && [ -s "$stage_mt76" ] && has_caldata=1
 	fi
 
-	# Stage full EEPROM/precal blob for mtkfeeds mtwifi (mt_wifi)
-	ln -sf "$stage" /lib/firmware/MT7916_EEPROM.bin
-	ln -sf "$stage" /lib/firmware/e2p/MT7916_EEPROM.bin
-	[ -e /etc/wireless/mt7916/MT7916_EEPROM.bin ] || \
-		ln -sf "$stage" /etc/wireless/mt7916/MT7916_EEPROM.bin
+	if [ "$has_caldata" -eq 1 ]; then
+		# Stage full EEPROM/precal blob for mtkfeeds mtwifi (mt_wifi)
+		ln -sf "$stage" /lib/firmware/MT7916_EEPROM.bin
+		ln -sf "$stage" /lib/firmware/e2p/MT7916_EEPROM.bin
+		[ -e /etc/wireless/mt7916/MT7916_EEPROM.bin ] || \
+			ln -sf "$stage" /etc/wireless/mt7916/MT7916_EEPROM.bin
 
-	# Stage 4 KiB EEPROM slice for mainline mac80211/mt76 (mt7915e)
-	ln -sf "$stage_mt76" /lib/firmware/mt7916_eeprom.bin
-	ln -sf "$stage_mt76" /lib/firmware/mediatek/mt7916_eeprom.bin
+		# Stage 4 KiB EEPROM slice for mainline mac80211/mt76 (mt7915e)
+		ln -sf "$stage_mt76" /lib/firmware/mt7916_eeprom.bin
+		ln -sf "$stage_mt76" /lib/firmware/mediatek/mt7916_eeprom.bin
+	fi
 
 	if [ ! -s /etc/wireless/l1profile.dat ]; then
-		sz_hex=$(printf "0x%x" "$(wc -c < "$stage" | tr -d ' ')")
+		if [ "$has_caldata" -eq 1 ]; then
+			sz_hex=$(printf "0x%x" "$(wc -c < "$stage" | tr -d ' ')")
+		else
+			sz_hex=0x1000
+		fi
 		cat > /etc/wireless/l1profile.dat <<EOF
 Default
 INDEX0=MT7916
