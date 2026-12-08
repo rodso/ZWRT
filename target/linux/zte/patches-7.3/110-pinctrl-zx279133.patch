@@ -627,7 +627,7 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +	if (zx279133_set_pin_mux(pinctrl->pctldev, pin, mux))
 +		return -EINVAL;
 +
-+	dev_info(pinctrl->pctldev->dev, "pin %u mux set to %u\n", pin, mux);
++	pr_info("zx279133-pinctrl: pin %u mux set to %u\n", pin, mux);
 +
 +	return len;
 +}
