@@ -97,7 +97,17 @@
 
 &nppt {
 	label = "lan1";
-	phy-handle = <&rtl8221b>;
+	/*
+	 * RTL8221B/RTL8226B is managed by the OEM NPU outerphy path (not the
+	 * SoC MDIO controller).  The RTL8226B SerDes side is configured to
+	 * 2500base-X (mode 0xc) by U-Boot/zxboot.  Use a fixed-link so XPCS0
+	 * comes up against it without needing an MDIO PHY device.
+	 */
+	fixed-link {
+		speed = <2500>;
+		full-duplex;
+		pause;
+	};
 };
 
 &direct_ge_ports {
