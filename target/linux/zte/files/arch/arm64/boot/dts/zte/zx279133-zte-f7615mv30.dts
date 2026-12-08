@@ -87,41 +87,52 @@
 
 &mdio1 {
 	/*
-	 * Realtek RTL8221B-VB-CG 2.5GbE PHY reset sits on gpio0.8 (p0-7),
-	 * active-low; assert 50ms / deassert 300ms matches OEM rlt8226b.ko.
-	 * Keep the reset at bus level so __mdiobus_register() releases the PHY
-	 * before __of_mdiobus_parse_phys() probes it on cold NAND boot (U-Boot
-	 * skips eth_init unless it tftpboots).
+	 * The external controller only reaches the RTL8221B when MDC/MDIO are
+	 * muxed onto p2-0/p2-1.  Without the pinctrl group the pins stay in
+	 * their reset GPIO function: every transaction completes but reads
+	 * come back as 0x0000, which is exactly what this board did before.
 	 */
 	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&mdio1_pins>;
+
+	/*
+	 * RTL8221B-VB-CG 2.5GbE PHY reset sits on gpio0.8, active-low; assert
+	 * 50ms / deassert 300ms matches the OEM rlt8226b driver.  Keep the
+	 * reset at bus level so __mdiobus_register() releases the PHY before
+	 * __of_mdiobus_parse_phys() probes it on a cold NAND boot (U-Boot
+	 * skips eth_init unless it tftpboots).
+	 *
+	 * Address 5 is what the vendor U-Boot reports for this jack:
+	 *   [get_outerphy_desc] phy_index_new = 5, phy_name: phy_RTL8226
+	 * No compatible string on purpose - phylib then matches the chip by its
+	 * ID registers and binds the realtek driver, which knows how to set up
+	 * the 2500base-X host side.
+	 */
 	reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
 	reset-delay-us = <50000>;
 	reset-post-delay-us = <300000>;
 
-	rtl8221b: ethernet-phy@1 {
-		compatible = "ethernet-phy-ieee802.3-c45";
-		reg = <0x1>;
+	phy_25g: ethernet-phy@5 {
+		reg = <0x5>;
+		max-speed = <2500>;
 	};
 
-	/*
-	 * Probe-only node: the MDIO driver logs every address that answers, so
-	 * one boot tells us whether the PHY sits at 1 or at 5 on this bus.
-	 */
-	ethernet-phy@5 {
-		compatible = "ethernet-phy-ieee802.3-c45";
-		reg = <0x5>;
+	/* Probe-only node, kept to confirm addr 1 stays silent on this bus. */
+	ethernet-phy@1 {
+		reg = <0x1>;
 	};
 };
 
 &nppt {
 	label = "lan1";
 	/*
-	 * The RTL8221B sits on the external MDIO controller (mdio1) and its
-	 * SoC-facing SerDes runs 2500base-X.  Let phylib own the PHY instead of
-	 * a fixed-link: on cold boot U-Boot never runs eth_init, so nothing else
-	 * would bring the PHY's host side up.
+	 * The RTL8221B hangs off the external MDIO controller (mdio1) and its
+	 * SoC-facing SerDes runs 2500base-X, same as the OEM device tree.  Let
+	 * phylib own the PHY instead of a fixed-link: on cold boot U-Boot never
+	 * runs eth_init, so nothing else would bring the PHY's host side up.
 	 */
-	phy-handle = <&rtl8221b>;
+	phy-handle = <&phy_25g>;
 	phy-mode = "2500base-x";
 };
 

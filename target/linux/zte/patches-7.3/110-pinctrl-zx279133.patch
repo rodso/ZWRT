@@ -214,7 +214,7 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
  
 --- /dev/null
 +++ b/drivers/pinctrl/pinctrl-zx279133.c
-@@ -0,0 +1,430 @@
+@@ -0,0 +1,446 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
 +#include <linux/bitops.h>
@@ -290,12 +290,22 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +
 +static const char * const zx279133_pon_ben_groups[] = { "p2-2" };
 +
++/*
++ * The external MDIO controller (mdio@14f02000) needs MDC/MDIO on p2-0/p2-1.
++ * The vendor DT sets mux value 0 for both pins (its "configs = [00 00]"),
++ * while the reset default for these two pins is 3 (plain GPIO), so without
++ * this group the controller clocks transactions into nothing and every read
++ * comes back as 0x0000.
++ */
++static const char * const zx279133_mdio1_groups[] = { "p2-0", "p2-1" };
++
 +enum zx279133_mux_function {
 +	ZX279133_MUX_GPIO,
 +	ZX279133_MUX_SPIFC,
 +	ZX279133_MUX_PWM,
 +	ZX279133_MUX_I2C0,
 +	ZX279133_MUX_PON_BEN,
++	ZX279133_MUX_MDIO1,
 +};
 +
 +static const struct pinfunction zx279133_functions[] = {
@@ -309,6 +319,8 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +			    ARRAY_SIZE(zx279133_i2c0_groups)),
 +	PINCTRL_PINFUNCTION("pon_ben", zx279133_pon_ben_groups,
 +			    ARRAY_SIZE(zx279133_pon_ben_groups)),
++	PINCTRL_PINFUNCTION("mdio1", zx279133_mdio1_groups,
++			    ARRAY_SIZE(zx279133_mdio1_groups)),
 +};
 +
 +static const struct zx279133_mux_range zx279133_mux_ranges[][6] = {
@@ -463,6 +475,10 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +		return zx279133_set_pin_mux(pctldev, group, 0);
 +	case ZX279133_MUX_PON_BEN:
 +		if (group != 27)
++			return -EINVAL;
++		return zx279133_set_pin_mux(pctldev, group, 0);
++	case ZX279133_MUX_MDIO1:
++		if (group != 25 && group != 26)
 +			return -EINVAL;
 +		return zx279133_set_pin_mux(pctldev, group, 0);
 +	default:
