@@ -214,9 +214,11 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
  
 --- /dev/null
 +++ b/drivers/pinctrl/pinctrl-zx279133.c
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,487 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
++#include <linux/debugfs.h>
++#include <linux/fs.h>
 +#include <linux/bitops.h>
 +#include <linux/io.h>
 +#include <linux/mod_devicetable.h>
@@ -227,6 +229,7 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +#include <linux/pinctrl/pinmux.h>
 +#include <linux/platform_device.h>
 +#include <linux/spinlock.h>
++#include <linux/uaccess.h>
 +
 +#include "pinctrl-utils.h"
 +
@@ -599,6 +602,41 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +	}
 +}
 +
++/*
++ * Bring-up aid: lets userspace retry a pin mux value without a rebuild.
++ * echo "25 0" > /sys/kernel/debug/zx279133-pinctrl-setmux
++ */
++static ssize_t zx279133_setmux_write(struct file *file,
++				     const char __user *ubuf, size_t len,
++				     loff_t *ppos)
++{
++	struct zx279133_pinctrl *pinctrl = file->private_data;
++	unsigned int pin, mux;
++	char buf[32];
++
++	if (len >= sizeof(buf))
++		return -EINVAL;
++	if (copy_from_user(buf, ubuf, len))
++		return -EFAULT;
++	buf[len] = '\0';
++	if (sscanf(buf, "%u %u", &pin, &mux) != 2)
++		return -EINVAL;
++	if (pin >= ZX279133_NUM_PINS)
++		return -EINVAL;
++	if (zx279133_set_pin_mux(pinctrl->pctldev, pin, mux))
++		return -EINVAL;
++
++	dev_info(pinctrl->pctldev->dev, "pin %u mux set to %u\n", pin, mux);
++
++	return len;
++}
++
++static const struct file_operations zx279133_setmux_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.write = zx279133_setmux_write,
++};
++
 +static int zx279133_pinctrl_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
@@ -639,6 +677,9 @@ Subject: [PATCH] pinctrl: zte: add ZX279133 pin controller (spifc, pwm, i2c0, po
 +		return dev_err_probe(dev, ret,
 +				     "failed to enable pin controller\n");
 +
++
++	debugfs_create_file("zx279133-pinctrl-setmux", 0200, NULL, pinctrl,
++			    &zx279133_setmux_fops);
 +	dev_info(dev, "registered %u pins\n", ZX279133_NUM_PINS);
 +
 +	return 0;
