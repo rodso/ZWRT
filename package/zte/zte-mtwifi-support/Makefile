@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zte-mtwifi-support
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 
 PKG_MAINTAINER:=ZWRT Project <dev@zwrt.local>
 PKG_LICENSE:=GPL-2.0-only
@@ -61,9 +61,14 @@ define Package/zte-mtwifi-support/install
 	$(INSTALL_DATA) ./files/11-zte-mtwifi-caldata $(1)/etc/hotplug.d/firmware/11-zte-mtwifi-caldata
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
 	$(INSTALL_DATA) ./files/99-zte-mtwifi-fw4 $(1)/etc/hotplug.d/net/99-zte-mtwifi-fw4
+	$(INSTALL_DIR) $(1)/lib/firmware/e2p
+	$(INSTALL_DATA) ./files/MT7916_EEPROM.bin $(1)/lib/firmware/e2p/MT7916_EEPROM.bin
+	$(INSTALL_DATA) ./files/MT7916_EEPROM.bin $(1)/lib/firmware/MT7916_EEPROM.bin
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/zte-mtwifi-caldata.init $(1)/etc/init.d/zte-mtwifi-caldata
 	$(INSTALL_BIN) ./files/zte-mtwifi.init $(1)/etc/init.d/zte-mtwifi
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/99-zte-mtwifi-defaults $(1)/etc/uci-defaults/99-zte-mtwifi-defaults
 endef
 
 $(eval $(call BuildPackage,zte-mtwifi-support))
