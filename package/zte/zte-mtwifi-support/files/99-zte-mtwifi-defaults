@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# F7615MV30 / mtwifi bring-up defaults:
+#  1. Pin 2.4G/5G channels (auto did not select a channel -> no beacon).
+#  2. Hide the stock LuCI "Wireless" page; it only drives mac80211 and is
+#     useless/duplicating next to "Wireless (MTK)" on mtwifi images.
+#
+# The channel fix runs once (marker in /etc/config/system, preserved by
+# sysupgrade) so a user's later channel choice is never overwritten.
+# The menu fix is idempotent and re-applies after every sysupgrade because
+# the shipped luci-mod-network JSON is restored from the read-only root.
+
+. /lib/functions.sh
+
+# --- 1. channel fix, once per device ---------------------------------------
+if [ "$(uci -q get system.@system[0].zte_mtwifi_ch)" != 1 ]; then
+	has_mtwifi=""
+	config_load wireless
+	_chk() {
+		local t
+		config_get t "$1" type
+		[ "$t" = "mtwifi" ] && has_mtwifi="1"
+	}
+	config_foreach _chk wifi-device
+
+	if [ -n "$has_mtwifi" ]; then
+		# Only touch radios whose channel is unset or auto.
+		for r in radio0 radio1; do
+			ch="$(uci -q get wireless.$r.channel)"
+			case "$ch" in
+				""|auto)
+					case "$r" in
+						radio0) uci -q set wireless.$r.channel=6 ;;
+						radio1) uci -q set wireless.$r.channel=36 ;;
+					esac
+					;;
+			esac
+		done
+		uci -q commit wireless
+	fi
+	uci -q set system.@system[0].zte_mtwifi_ch=1
+	uci -q commit system
+fi
+
+# --- 2. hide stock wireless menu on mtwifi images ---------------------------
+MENU=/usr/share/luci/menu.d/luci-mod-network.json
+if [ -f "$MENU" ]; then
+	# Restrict the stock page to mac80211 devices; F7615MV30 uses type=mtwifi,
+	# so the page disappears and only "Wireless (MTK)" remains.
+	sed -i 's/"@wifi-device": true/"@wifi-device": { "type": "mac80211" }/' "$MENU"
+	rm -rf /tmp/luci-* 2>/dev/null
+fi
+
+exit 0
