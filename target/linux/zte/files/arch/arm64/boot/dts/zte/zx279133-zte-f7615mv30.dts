@@ -108,6 +108,7 @@
 		full-duplex;
 		pause;
 	};
+	phy-mode = "2500base-x";
 };
 
 &direct_ge_ports {
