@@ -182,7 +182,9 @@
 			partition@0 {
 				label = "u-boot";
 				reg = <0x00000000 0x00300000>;
-				read-only;
+				/* BootWeb image/state/env occupy free blocks at
+				 * 0x200000..0x2a0000; tools/install_f7615mv30.py
+				 * needs to write /dev/mtd0, so keep it writable. */
 			};
 
 			partition@300000 {
