@@ -3,7 +3,7 @@
  * Device Tree for ZTE ZXHN F7615MV30 (XG-PON AX3000 ONU)
  *  - SoC:      ZTE ZXIC ZX279133 + 512 MiB DDR3
  *  - Flash:    256 MiB SPI-NAND on &spifc (kernel 16M + shared UBI 233M)
- *  - Ethernet: 1x 2.5GbE (Realtek RTL8221B C45 @ MDIO0 PHY 1 -> XMAC0/XPCS0)
+ *  - Ethernet: 1x 2.5GbE (Realtek RTL8226B C45 @ MDIO0 PHY 1 -> XMAC0/XPCS0)
  *              3x 1GbE   (Internal GE PHY 0xb..0xd @ MDIO0 -> SMAC1..3)
  *  - WiFi:     MT7916AN + MT7976DN (AX3000 2x2+2x2) on PCIe port 0
  *  - Optical:  10G XG-PON Asymmetric BOSA on pon_i2c
@@ -75,62 +75,33 @@
 
 &mdio0 {
 	/*
-	 * MDIO0 only carries the three 1G switch PHYs (0x0b..0x0d, declared in
-	 * zx279133-xgpon-onu.dtsi).  Measured on F7615MV30: C22 reads of addr 1
-	 * on this bus return 0xffff, and the vendor U-Boot exposes two separate
-	 * controllers - "zx_mdio" (0x0a..0x0d, internal) and "zx_mdio_extern"
-	 * (the outer 2.5G PHY).  Linux MDIO1 @14f02000 is that external
-	 * controller, so the RTL8221B has to be declared there instead.
+	 * The OEM F7615MV30 DTB (recovered from the "parameter tags" MTD)
+	 * puts the outer 2.5GbE PHY on THIS bus at address 1 with the C45
+	 * compatible.  The bus-level reset-gpios is left out because our
+	 * mdio driver does not implement it; phylib owns the PHY reset
+	 * through the standard reset-gpios/reset-*-us properties below.
+	 * MDIO1 @14f02000 is disabled in that same DTB; a U-Boot
+	 * "phy_index_new = 5" is an index into
+	 * the vendor's outerphy table, not an MDIO address.
 	 */
 	status = "okay";
-};
 
-&mdio1 {
-	/*
-	 * The external controller only reaches the RTL8221B when MDC/MDIO are
-	 * muxed onto p2-0/p2-1.  Without the pinctrl group the pins stay in
-	 * their reset GPIO function: every transaction completes but reads
-	 * come back as 0x0000, which is exactly what this board did before.
-	 */
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&mdio1_pins>;
-
-	/*
-	 * RTL8221B-VB-CG 2.5GbE PHY reset sits on gpio0.8, active-low; assert
-	 * 50ms / deassert 300ms matches the OEM rlt8226b driver.  Keep the
-	 * reset at bus level so __mdiobus_register() releases the PHY before
-	 * __of_mdiobus_parse_phys() probes it on a cold NAND boot (U-Boot
-	 * skips eth_init unless it tftpboots).
-	 *
-	 * Address 5 is what the vendor U-Boot reports for this jack:
-	 *   [get_outerphy_desc] phy_index_new = 5, phy_name: phy_RTL8226
-	 * No compatible string on purpose - phylib then matches the chip by its
-	 * ID registers and binds the realtek driver, which knows how to set up
-	 * the 2500base-X host side.
-	 */
-	reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
-	reset-delay-us = <50000>;
-	reset-post-delay-us = <300000>;
-
-	phy_25g: ethernet-phy@5 {
-		reg = <0x5>;
-		max-speed = <2500>;
-	};
-
-	/* Probe-only node, kept to confirm addr 1 stays silent on this bus. */
-	ethernet-phy@1 {
+	phy_25g: ethernet-phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <0x1>;
+		max-speed = <2500>;
+		reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <50000>;
+		reset-deassert-us = <300000>;
 	};
 };
 
 &nppt {
 	label = "lan1";
 	/*
-	 * The RTL8221B hangs off the external MDIO controller (mdio1) and its
-	 * SoC-facing SerDes runs 2500base-X, same as the OEM device tree.  Let
-	 * phylib own the PHY instead of a fixed-link: on cold boot U-Boot never
-	 * runs eth_init, so nothing else would bring the PHY's host side up.
+	 * OEM F7615MV30: phy-handle -> mdio0 ethernet-phy@1 (C45 RTL8226B),
+	 * SoC-facing SerDes in 2500base-X.  Let phylib own the PHY so the
+	 * host side comes up on a cold NAND boot without a U-Boot eth_init.
 	 */
 	phy-handle = <&phy_25g>;
 	phy-mode = "2500base-x";
