@@ -77,22 +77,23 @@
 	/*
 	 * The OEM F7615MV30 DTB (recovered from the "parameter tags" MTD)
 	 * puts the outer 2.5GbE PHY on THIS bus at address 1 with the C45
-	 * compatible.  The bus-level reset-gpios is left out because our
-	 * mdio driver does not implement it; phylib owns the PHY reset
-	 * through the standard reset-gpios/reset-*-us properties below.
-	 * MDIO1 @14f02000 is disabled in that same DTB; a U-Boot
+	 * compatible.  The bus-level reset-gpios/delays are restored so the
+	 * patched mdio driver can release the outer PHY before it scans the
+	 * bus; phylib cannot do that itself because the phy_device does not
+	 * exist until the bus has already probed it.  MDIO1 @14f02000 is
+	 * disabled in that same DTB; a U-Boot
 	 * "phy_index_new = 5" is an index into
 	 * the vendor's outerphy table, not an MDIO address.
 	 */
 	status = "okay";
+	reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
+	reset-delay-us = <50000>;
+	reset-post-delay-us = <300000>;
 
 	phy_25g: ethernet-phy@1 {
 		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <0x1>;
 		max-speed = <2500>;
-		reset-gpios = <&gpio0 8 GPIO_ACTIVE_LOW>;
-		reset-assert-us = <50000>;
-		reset-deassert-us = <300000>;
 	};
 };
 
