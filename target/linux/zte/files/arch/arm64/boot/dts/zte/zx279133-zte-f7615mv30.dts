@@ -90,22 +90,24 @@
 	reset-delay-us = <50000>;
 	reset-post-delay-us = <300000>;
 
-	phy_25g: ethernet-phy@1 {
-		compatible = "ethernet-phy-ieee802.3-c45";
-		reg = <0x1>;
-		max-speed = <2500>;
-	};
+
 };
 
 &nppt {
 	label = "lan1";
 	/*
-	 * OEM F7615MV30: phy-handle -> mdio0 ethernet-phy@1 (C45 RTL8226B),
-	 * SoC-facing SerDes in 2500base-X.  Let phylib own the PHY so the
-	 * host side comes up on a cold NAND boot without a U-Boot eth_init.
+	 * The RTL8226B is not reachable from any standard MDIO controller:
+	 * C22/C45 reads at mdio0:1 return 0xffff in Linux and in U-Boot's
+	 * mii command.  U-Boot's private outerphy path reports phy_id:0x1,
+	 * serdes mode 0xc and link=1/speed=6 when its network stack is
+	 * initialised (bootcmd prepends a ping for that).  Use a fixed-link
+	 * so XMAC0/XPCS0 come up without a phylib phy_device.
 	 */
-	phy-handle = <&phy_25g>;
-	phy-mode = "2500base-x";
+	fixed-link {
+		speed = <2500>;
+		full-duplex;
+		pause;
+	};
 };
 
 &direct_ge_ports {
