@@ -100,6 +100,7 @@ Subject: [PATCH] net: mdio: add ZX279133 MDIO bus controller with OF PHY enumera
  obj-$(CONFIG_MDIO_IPQ8064)		+= mdio-ipq8064.o
 --- /dev/null
 +++ b/drivers/net/mdio/mdio-zx279133.c
+@@ -0,0 +1,294 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +
 +#include <linux/bitfield.h>
