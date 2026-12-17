@@ -356,11 +356,18 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			/* OEM factory/calibration region: first 23 MiB, RO (verified). */
+			/* ZWRT 5-partition layout matching this unit's U-Boot env mtdparts:
+			 * 3M u-boot + 2M others + 2M parameter tags + 16M kernel
+			 * @0x700000 + 233M ubi @0x1700000 (same as the r0-f0fc774
+			 * fork build). The OEM wlan/usercfg/middle partitions
+			 * (0x700000..0x1700000) are reclaimed by kernel, so the
+			 * factory 4K MT7916 EEPROM blob is shipped by the
+			 * zte-f7615mv30-caldata package instead of MTD extraction. */
 			partition@0 {
 				label = "u-boot";
 				reg = <0x00000000 0x00300000>;
-				read-only;
+				/* BootWeb image/state/env occupy free blocks at
+				 * 0x200000..0x2a0000; keep this partition writable. */
 			};
 			partition@300000 {
 				label = "others";
@@ -373,34 +380,13 @@
 				read-only;
 			};
 			partition@700000 {
-				label = "wlan";
-				reg = <0x00700000 0x00200000>;
-				read-only;
-			};
-			partition@900000 {
-				label = "usercfg";
-				reg = <0x00900000 0x00800000>;
-				read-only;
-			};
-			partition@1100000 {
-				label = "middle";
-				reg = <0x01100000 0x00600000>;
-				read-only;
-			};
-
-			/* Reclaim OEM kernel1(40M)+kernel2(40M)+osgi1(50M)+osgi2(50M)+
-			 * plugin_data(53M)+JFFS2 rootfs views = 0x01700000..0x10000000
-			 * (233 MiB) into a bare-FIT kernel slot + dynamic UBI.
-			 * FIT starts at OEM kernel1 0x01700000 so the stock chainloader
-			 * can still boot it. MV30 has no OEM bbt_reserved partition. */
-			partition@1700000 {
 				label = "kernel";
-				reg = <0x01700000 0x01000000>;
+				reg = <0x00700000 0x01000000>;
 			};
-			partition@2700000 {
+			partition@1700000 {
 				compatible = "linux,ubi";
 				label = "ubi";
-				reg = <0x02700000 0x0d900000>;
+				reg = <0x01700000 0x0e900000>;
 			};
 		};
 	};
